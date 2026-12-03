@@ -71,7 +71,7 @@ def test_run_static_scan_network_failure_raises_clean_scan_error(monkeypatch) ->
     )
 
     monkeypatch.setattr(
-        "app.scanner._resolve_semgrep",
+        "app.scanner.resolve_semgrep",
         lambda: "semgrep",
     )
     monkeypatch.setattr(

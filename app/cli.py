@@ -37,10 +37,12 @@ def main() -> None:
 
 @app.command()
 def doctor() -> None:
-    """Inspect local package metadata and state paths without running integrations."""
+    """Inspect local packages, the Semgrep launcher and state paths."""
     import sqlite3
     import sys
     from importlib.metadata import PackageNotFoundError, version
+
+    from app.scanner import resolve_semgrep
 
     problems = False
     install_commands: list[str] = []
@@ -67,6 +69,15 @@ def doctor() -> None:
             observation = "missing" if required else "not installed (optional)"
             install_commands.append(f"python -m pip install {package}")
         table.add_row(label, Text(observation))
+    try:
+        resolve_semgrep()
+    except FileNotFoundError:
+        problems = True
+        table.add_row("Semgrep launcher", Text(
+            "not found beside Python or on PATH. Check the Semgrep installation."
+        ))
+    else:
+        table.add_row("Semgrep launcher", Text("found"))
     state_paths = None
     try:
         from app.state_paths import DEFAULT_STATE_PATHS
@@ -88,7 +99,7 @@ def doctor() -> None:
         for command in install_commands:
             console.print(Text(command))
     console.print(
-        "Package presence only: runtime startup, credentials, network access, "
+        "Inventory only: runtime startup, credentials, network access, "
         "security patch provenance and state writability are not tested. "
         "No stores were opened and no .env file was loaded.",
         markup=False,
