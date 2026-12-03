@@ -1,12 +1,49 @@
-"""Unit tests for Semgrep failure message hygiene (no live Semgrep)."""
+"""Semgrep executable discovery and failure handling without a live scan."""
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from app.scanner import ScanError, format_semgrep_failure_message, run_static_scan
+
+
+def test_static_scan_finds_semgrep_beside_symlinked_venv_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base_python = tmp_path / "base" / "python"
+    base_python.parent.mkdir()
+    base_python.touch()
+    venv_bin = tmp_path / "venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    venv_python = venv_bin / "python"
+    try:
+        venv_python.symlink_to(base_python)
+    except OSError as exc:
+        # Windows may deny symlink creation to the test process.
+        if getattr(exc, "winerror", None) not in {5, 1314}:
+            raise
+        venv_python.touch()
+        resolve = Path.resolve
+
+        def resolve_link(path, *args, **kwargs):
+            return base_python if path == venv_python else resolve(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", resolve_link)
+    semgrep = venv_bin / "semgrep"
+    semgrep.touch()
+    monkeypatch.setattr(sys, "executable", str(venv_python))
+    monkeypatch.setenv("PATH", str(base_python.parent))
+
+    def scan(command, **kwargs):
+        assert command[0] == str(semgrep)
+        return SimpleNamespace(returncode=0, stdout='{"results": []}', stderr="")
+
+    monkeypatch.setattr("app.scanner.subprocess.run", scan)
+    assert run_static_scan(["sample.py"]) == []
 
 
 def test_format_network_dns_failure_is_short_clean_message() -> None:

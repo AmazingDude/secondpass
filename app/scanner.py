@@ -67,7 +67,8 @@ def format_semgrep_failure_message(*, stderr: str = "", stdout: str = "") -> str
 
 def _resolve_semgrep() -> str:
     """Prefer the Semgrep next to this Python (venv), then PATH."""
-    scripts_dir = Path(sys.executable).resolve().parent
+    # Keep the venv's bin directory when its Python is a symlink.
+    scripts_dir = Path(sys.executable).absolute().parent
     for name in ("semgrep.exe", "semgrep"):
         candidate = scripts_dir / name
         if candidate.is_file():
