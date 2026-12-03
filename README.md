@@ -79,6 +79,10 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m app.mcp_client_smoke app/static_review.py --mode static
 ```
 
+If pip spends a long time resolving dependencies and you already have uv installed,
+use `uv pip install --python .\.venv\Scripts\python.exe .` as the install step.
+Run the same smoke command afterward.
+
 **macOS and Linux**
 
 ```bash
