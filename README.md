@@ -148,9 +148,10 @@ checkout history remains in place.
 
 Run `secondpass --help` or `secondpass doctor` without credentials or network
 access. Neither command loads `.env` or initializes lesson memory. `doctor`
-lists local package versions and state paths; runtime startup, credentials and
-state writability require separate checks. It exits with status 1 for missing
-required packages or an invalid data-directory override and prints repair steps.
+lists local package versions, Semgrep launcher availability, and state paths.
+It exits with status 1 for missing required packages, a missing Semgrep launcher,
+or an invalid data-directory override. Use the keyless smoke command above to
+check whether Semgrep starts and completes a scan.
 Absent ChromaDB is labeled optional and does not fail this base inventory;
 that does not mean an explicitly requested lesson-memory operation will work.
 

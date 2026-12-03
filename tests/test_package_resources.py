@@ -10,7 +10,7 @@ import subprocess
 import sys
 import sysconfig
 from collections.abc import Iterator
-from importlib.metadata import distributions
+from importlib.metadata import distributions, version
 from pathlib import Path
 
 import pytest
@@ -148,9 +148,12 @@ def test_installed_wheel_requires_chroma_only_for_memory_extra(installed_wheel: 
 _OFFLINE_CLI_SCRIPT = """
 import importlib.abc
 import importlib.metadata as metadata
+import os
 import socket
 import sqlite3
+import subprocess
 import sys
+from pathlib import Path
 
 class MissingIntegrations(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
@@ -158,7 +161,7 @@ class MissingIntegrations(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError(f"Integration unavailable: {fullname}", name=fullname)
 
 def unavailable(*args, **kwargs):
-    raise AssertionError("Setup commands must not access the network or initialize SQLite")
+    raise AssertionError("Setup commands must not access the network, SQLite, or subprocesses")
 
 sys.meta_path.insert(0, MissingIntegrations())
 socket.socket.connect = unavailable
@@ -175,6 +178,11 @@ def version(name):
     return real_version(name)
 metadata.version = version
 sys.argv = ["secondpass", *sys.argv[3:]]
+if sys.argv[1:] == ["doctor"]:
+    scripts = Path.cwd() / "scripts"
+    sys.executable = str(scripts / "python.exe")
+    os.environ["PATH"] = str(Path.cwd() / "path-bin")
+    subprocess.Popen = unavailable
 entry = next(entry for entry in metadata.distribution("secondpass").entry_points
              if entry.group == "console_scripts" and entry.name == "secondpass")
 run = entry.load()
@@ -191,7 +199,13 @@ def _offline_cli(
     *,
     missing: str = "",
     data_dir: str | None = None,
+    semgrep_location: str | None = "scripts",
 ) -> subprocess.CompletedProcess[str]:
+    if args == ["doctor"] and semgrep_location is not None:
+        launcher = tmp_path / semgrep_location / ("semgrep.exe" if os.name == "nt" else "semgrep")
+        launcher.parent.mkdir(exist_ok=True)
+        launcher.touch()
+        launcher.chmod(0o755)
     environment = {
         name: value for name, value in os.environ.items()
         if name not in {
@@ -224,13 +238,17 @@ def test_installed_help_needs_no_integrations(
     assert not (tmp_path / "state").exists()
 
 
+@pytest.mark.parametrize("semgrep_location", ["scripts", "path-bin"], ids=["venv", "path"])
 def test_installed_doctor_reports_optional_memory_without_failing_base_inventory(
-    installed_wheel: Path, tmp_path: Path,
+    installed_wheel: Path, tmp_path: Path, semgrep_location: str,
 ) -> None:
-    result = _offline_cli(installed_wheel, tmp_path, ["doctor"], missing="chromadb")
+    result = _offline_cli(
+        installed_wheel, tmp_path, ["doctor"], missing="chromadb", semgrep_location=semgrep_location,
+    )
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "not installed (optional)" in result.stdout
+    assert any("Semgrep launcher" in line and " found " in line for line in result.stdout.splitlines())
     assert "python -m pip install chromadb" in result.stdout
     assert "secondpass.db" in result.stdout
     assert "not tested" in result.stdout
@@ -247,8 +265,23 @@ def test_installed_doctor_inventory_does_not_load_repository_env(
     result = _offline_cli(installed_wheel, tmp_path, ["doctor"])
 
     assert result.returncode == 0, result.stderr
-    assert "Package presence only" in result.stdout
+    assert "Inventory only" in result.stdout
     assert canary not in result.stdout + result.stderr
+    assert not (tmp_path / "state").exists()
+
+
+def test_installed_doctor_reports_missing_semgrep_launcher_with_package_present(
+    installed_wheel: Path, tmp_path: Path,
+) -> None:
+    result = _offline_cli(installed_wheel, tmp_path, ["doctor"], semgrep_location=None)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert any("Semgrep package" in line and version("semgrep") in line
+               for line in result.stdout.splitlines())
+    assert "Semgrep launcher" in result.stdout
+    assert "not found" in result.stdout
+    assert "PATH" in result.stdout
+    assert "Traceback" not in result.stderr
     assert not (tmp_path / "state").exists()
 
 

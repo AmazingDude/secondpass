@@ -65,7 +65,7 @@ def format_semgrep_failure_message(*, stderr: str = "", stdout: str = "") -> str
     return f"Semgrep scan failed: {first_line}"
 
 
-def _resolve_semgrep() -> str:
+def resolve_semgrep() -> str:
     """Prefer the Semgrep next to this Python (venv), then PATH."""
     # Keep the venv's bin directory when its Python is a symlink.
     scripts_dir = Path(sys.executable).absolute().parent
@@ -105,7 +105,7 @@ def run_static_scan(
         raise ValueError("At least one path is required.")
 
     try:
-        semgrep_bin = _resolve_semgrep()
+        semgrep_bin = resolve_semgrep()
     except FileNotFoundError as exc:
         raise ScanError(str(exc)) from exc
 
