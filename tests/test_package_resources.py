@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
 
 
 @pytest.fixture(scope="module")
@@ -127,6 +128,24 @@ def test_mcp_smoke_client_reports_static_coverage(
     report = json.loads(result.stdout[result.stdout.index("{\n"):])
     assert report["coverage_status"] == ("ok" if expected == 0 else "inconclusive")
     assert [item["rule_id"] for item in report["findings"]] == matches
+
+
+def test_installed_wheel_requires_supported_semgrep_on_windows(installed_wheel: Path) -> None:
+    distribution = next(
+        item for item in distributions(path=[str(installed_wheel)])
+        if item.metadata["Name"] == "secondpass"
+    )
+    requirements = [Requirement(value) for value in distribution.requires or []]
+    semgrep = [requirement for requirement in requirements if requirement.name == "semgrep"]
+
+    for platform in ("win32", "linux", "darwin"):
+        active = [
+            requirement for requirement in semgrep
+            if requirement.marker is None or requirement.marker.evaluate({"sys_platform": platform})
+        ]
+        assert len(active) == 1
+        expected = ">=1.171.0" if platform == "win32" else ""
+        assert active[0].specifier == SpecifierSet(expected)
 
 
 def test_installed_wheel_requires_chroma_only_for_memory_extra(installed_wheel: Path) -> None:
