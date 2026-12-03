@@ -91,6 +91,8 @@ python -m app.mcp_client_smoke app/static_review.py --mode static
 Expect `"coverage_status": "ok"` and `"finding_count": 0` for this sample.
 See [the static CLI example](#try-a-scan-without-model-keys) for a sample
 project rule and [MCP](#mcp) for how to pass it to the smoke client.
+On Windows, the package requires Semgrep 1.171.0 or newer to avoid older
+distributions that can install without a native launcher.
 
 Activate the environment before running the CLI and MCP examples below. On
 PowerShell, run `.\.venv\Scripts\Activate.ps1`. The macOS and Linux
