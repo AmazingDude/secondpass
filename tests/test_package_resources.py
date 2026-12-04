@@ -59,8 +59,8 @@ def installed_wheel(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
         else []
     )
     try:
-        for path, _ in readonly_paths:
-            path.chmod(0o555 if path.is_dir() else 0o444)
+        for path, mode in readonly_paths:
+            path.chmod(mode & ~0o222)
         yield install_dir
     finally:
         for path, mode in reversed(readonly_paths):
@@ -73,14 +73,24 @@ _PROJECT_RULE = (
 )
 
 
-def test_installed_mcp_scans_file_over_stdio(installed_wheel: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("launcher", ["module", "command"])
+def test_installed_mcp_scans_file_over_stdio(
+    installed_wheel: Path, tmp_path: Path, launcher: str,
+) -> None:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
     (tmp_path / "service.py").write_text("import example.web\n", encoding="utf-8")
     (tmp_path / "policy.yml").write_text(_PROJECT_RULE, encoding="utf-8")
+    command = sys.executable
+    arguments = ["-m", "app.mcp_server"]
+    if launcher == "command":
+        script_name = "secondpass-mcp.exe" if os.name == "nt" else "secondpass-mcp"
+        script = installed_wheel / "bin" / script_name
+        assert script.is_file(), script
+        command, arguments = str(script), []
     server = StdioServerParameters(
-        command=sys.executable, args=["-m", "app.mcp_server"], cwd=str(tmp_path),
+        command=command, args=arguments, cwd=str(tmp_path),
         env={"PYTHONPATH": str(installed_wheel), "PYTHONDONTWRITEBYTECODE": "1",
              "PATH": os.pathsep.join([sysconfig.get_path("scripts"), os.environ["PATH"]])},
     )

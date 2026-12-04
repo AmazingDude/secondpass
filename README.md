@@ -378,12 +378,17 @@ Semgrep-only on that real-world set scored **0/4** recall; logic-review carries 
 ## MCP
 
 ```bash
-python -m app.mcp_server
+secondpass-mcp
 ```
 
-Exposes `review_code`. Point the client at this repo's venv Python with `cwd` set
-to the project root. Default `mode="assisted"` accepts either a `path` or
-`diff=true` and loads provider keys from `.env` when called.
+Configure your MCP client to launch `secondpass-mcp` over stdio. If the client
+does not inherit the virtual environment's PATH, use the full path to
+`.venv\Scripts\secondpass-mcp.exe` on Windows or `.venv/bin/secondpass-mcp`
+on macOS and Linux. Existing setups can also use `python -m app.mcp_server`.
+
+The server exposes `review_code`. Set the server's working directory to the
+project you want to review. Default `mode="assisted"` accepts either a `path`
+or `diff=true` and uses provider credentials from the server's environment.
 
 For the same no-key, file-only scan as the CLI, call the tool with:
 
