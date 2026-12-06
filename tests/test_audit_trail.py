@@ -473,6 +473,48 @@ def test_hooks_persist_under_job_id_and_not_without(
     assert event_kind(tool_ev.stage) == "tool"
 
 
+def test_agent_event_still_reaches_audit_when_hook_log_is_unwritable(
+    db_path: Path, tmp_path: Path,
+) -> None:
+    from app.audit import STAGE_AGENT_EVENT
+    from app.hooks import log_agent_event
+
+    with audit_scope("agent-log-unwritable"):
+        log_agent_event("supervisor -> memory_worker", log_file=tmp_path)
+
+    event, = get_audit_trail("agent-log-unwritable", db_path=db_path)
+    assert event.stage == STAGE_AGENT_EVENT
+    assert event.detail["message"] == "supervisor -> memory_worker"
+
+
+@pytest.mark.parametrize("tool_fails", [False, True], ids=["success", "error"])
+def test_tool_hook_preserves_outcome_when_hook_log_is_unwritable(
+    db_path: Path, tmp_path: Path, tool_fails: bool,
+) -> None:
+    from app.audit import STAGE_TOOL_CALL
+    from app.hooks import log_tool_call
+
+    original_error = ValueError("original tool error")
+
+    @log_tool_call(log_file=tmp_path)
+    def tool():
+        if tool_fails:
+            raise original_error
+        return 42
+
+    with audit_scope("tool-log-unwritable"):
+        if tool_fails:
+            with pytest.raises(ValueError) as exc_info:
+                tool()
+            assert exc_info.value is original_error
+        else:
+            assert tool() == 42
+
+    event, = get_audit_trail("tool-log-unwritable", db_path=db_path)
+    assert event.stage == STAGE_TOOL_CALL
+    assert event.detail["status"] == ("error=ValueError" if tool_fails else "ok")
+
+
 @pytest.mark.parametrize("message,expected", [
     ("supervisor starting review of FAKE-PATH-SECRET", "supervisor starting review"),
     ("logic-review: clean — FAKE-MODEL-SECRET", "logic-review: clean"),

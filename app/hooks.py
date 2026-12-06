@@ -176,7 +176,7 @@ def _persist_hook_event(
 ) -> None:
     """When a review job_id is in audit_scope, mirror this hook into SQLite.
 
-    Failures never break the live review — stderr / file logging already ran.
+    Failures never break the live review.
     """
     try:
         from app.audit import get_current_job_id, log_audit_stage
@@ -191,6 +191,19 @@ def _persist_hook_event(
             job_id=job_id,
         )
     except Exception:  # noqa: BLE001 — hooks must not fail the review
+        pass
+
+
+def _append_hook_log(log_file: str | Path | None, line: str) -> None:
+    if log_file is None:
+        return
+    path = Path(log_file)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+    except OSError:
+        # The optional file sink must not interrupt reviews or hide tool errors.
         pass
 
 
@@ -220,11 +233,7 @@ def log_agent_event(message: str, *, log_file: str | Path | None = _DEFAULT_LOG_
         )
     line = f"{timestamp} | agent_event | {label}"
     _print_agent_stderr(now, label)
-    if log_file is not None:
-        path = Path(log_file)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(line + "\n")
+    _append_hook_log(log_file, line)
     from app.audit import STAGE_AGENT_EVENT
 
     _persist_hook_event(
@@ -288,11 +297,7 @@ def log_tool_call(
                     duration_ms=elapsed_ms,
                     args_text=args_text,
                 )
-                if log_file is not None:
-                    path = Path(log_file)
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    with path.open("a", encoding="utf-8") as handle:
-                        handle.write(line + "\n")
+                _append_hook_log(log_file, line)
                 from app.audit import STAGE_TOOL_CALL
 
                 _persist_hook_event(
