@@ -221,6 +221,17 @@ check indirect dependencies or establish a repository-wide architecture contract
 The file-only scope, completed-scan exit status and history limitation above also
 apply to custom rules. Assisted review and the API do not use these rules.
 
+For scripts, add `--json` to a static scan.
+
+```bash
+secondpass review path/to/service.py --mode static --rules project-rules.yml --json
+```
+
+The command writes one JSON report to stdout with the same findings, coverage,
+and scope fields as the static MCP tool. Exit status 0 means the scan completed,
+including when rules match. An incomplete scan exits with status 1 and retains
+available matches. Invalid command arguments can fail before a report is produced.
+
 ### Assisted reviews and history
 
 ```bash
