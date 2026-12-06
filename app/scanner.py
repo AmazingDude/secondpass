@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -125,6 +126,8 @@ def run_static_scan(
             capture_output=True,
             text=True,
             encoding="utf-8",
+            # Preserve undecodable bytes so Windows reader threads can finish.
+            errors="surrogateescape",
             check=False,
             timeout=60 if config_path is not None else None,
         )
@@ -142,7 +145,14 @@ def run_static_scan(
             format_semgrep_failure_message(stderr=str(exc))
         ) from exc
 
+    undecodable_byte = re.compile(r"[\udc80-\udcff]")
+    if undecodable_byte.search(completed.stdout):
+        raise ScanError("Semgrep returned output that could not be decoded as UTF-8.")
+    invalid_diagnostics = undecodable_byte.search(completed.stderr or "") is not None
+
     if completed.returncode != 0 and config_path is None:
+        if invalid_diagnostics:
+            raise ScanError("Semgrep returned diagnostics that could not be decoded as UTF-8.")
         raise ScanError(
             format_semgrep_failure_message(
                 stderr=completed.stderr or "",
@@ -193,6 +203,8 @@ def run_static_scan(
 
     if invalid_results:
         raise ScanError("Semgrep returned invalid finding data.", findings=findings)
+    if invalid_diagnostics:
+        raise ScanError("Semgrep returned diagnostics that could not be decoded as UTF-8.", findings=findings)
     if config_path is not None:
         path_info = payload.get("paths")
         scanned_paths = path_info.get("scanned") if isinstance(path_info, dict) else None

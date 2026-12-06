@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -635,6 +636,9 @@ def review(
         exists=True, file_okay=True, dir_okay=False, readable=True, resolve_path=True,
         help="Local Semgrep rules file for --mode static; replaces the bundled rules.",
     ),
+    json_output: bool = typer.Option(
+        False, "--json", help="Emit one JSON report for --mode static.",
+    ),
     diff: bool = typer.Option(
         False,
         "--diff",
@@ -702,25 +706,35 @@ def review(
     ),
 ) -> None:
     """Run an assisted review or inspect matches from local static rules."""
+    if json_output and mode is not ReviewMode.static:
+        typer.echo("--json requires --mode static.", err=True)
+        raise typer.Exit(code=2)
     if rules is not None and mode is not ReviewMode.static:
         console.print("--rules requires --mode static.", markup=False)
         raise typer.Exit(code=2)
     if mode is ReviewMode.static:
         if diff or path is None or not path.is_file() or path.suffix != ".py":
-            console.print(
-                "Static mode currently requires one Python file; directory and diff modes are assisted only.",
-                markup=False,
-            )
+            message = "Static mode currently requires one Python file; directory and diff modes are assisted only."
+            if json_output:
+                typer.echo(message, err=True)
+            else:
+                console.print(message, markup=False)
             raise typer.Exit(code=1)
         from app.static_review import review_static_file
 
         try:
             report = review_static_file(path, rules_path=rules)
-            matches = report["findings"]
-            incomplete = report["inconclusive"]
         except (OSError, ValueError):
-            incomplete = True
-            matches = []
+            report = None
+        incomplete = report is None or report["inconclusive"]
+        if json_output:
+            if report is None:
+                typer.echo("Static review could not start. Check the Python file and rules path.", err=True)
+            else:
+                typer.echo(json.dumps(report))
+            raise typer.Exit(code=1 if incomplete else 0)
+
+        matches = report["findings"] if report is not None else []
         console.print(
             f"Static mode: local Semgrep rules from {rules}." if rules is not None else
             "Static mode: limited Python rule pack (subprocess.run with shell=True).",

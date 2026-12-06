@@ -661,6 +661,8 @@ if case.startswith(('project-', 'real-project-')):
     elif case.endswith('invalid'):
         project_rules.write_text('rules: [\\n')
 
+real_run = scanner.subprocess.run
+
 def semgrep(command, **kwargs):
     configs = [command[i + 1] for i, value in enumerate(command) if value == '--config']
     assert len(configs) == 1
@@ -679,6 +681,11 @@ def semgrep(command, **kwargs):
     assert ('import example.web' if project_rules else 'subprocess.run') in rule_path.read_text()
     assert '--metrics=off' in command
     assert '--disable-version-check' in command
+    if case == 'project-invalid-encoding':
+        return real_run(
+            [sys.executable, '-c', 'import sys; sys.stdout.buffer.write(bytes([255]))'],
+            **kwargs,
+        )
     if case == 'malformed':
         return SimpleNamespace(returncode=0, stderr='', stdout='[]')
     if case == 'malformed-findings':
@@ -707,6 +714,13 @@ def semgrep(command, **kwargs):
     }
     if case == 'invalid-finding-path':
         payload['results'].append({**payload['results'][0], 'path': str(target) + chr(0)})
+    if case == 'project-invalid-diagnostics':
+        return real_run(
+            [sys.executable, '-c',
+             'import sys; print(sys.argv[1]); sys.stderr.buffer.write(bytes([255]))',
+             json.dumps(payload)],
+            **kwargs,
+        )
     return SimpleNamespace(returncode=2 if case == 'partial-exit' else 0,
                            stderr='', stdout=json.dumps(payload))
 
@@ -725,10 +739,12 @@ if mcp_case:
 entry = next(entry for entry in metadata.distribution('secondpass').entry_points
              if entry.group == 'console_scripts' and entry.name == 'secondpass')
 run = entry.load()
+cli_options = sys.argv[3:]
 sys.argv = ['secondpass', 'review', str(target), '--mode',
             'assisted' if case == 'project-assisted' else 'static']
 if project_rules:
     sys.argv.extend(['--rules', str(project_rules)])
+sys.argv.extend(cli_options)
 run()
 """
 
@@ -828,8 +844,45 @@ def test_installed_static_cli_reports_incomplete_project_rules(
         assert "Rule: project.no-web-import" in result.stdout
 
 
+@pytest.mark.parametrize("case, exit_code, matches", [
+    ("project-finding", 0, 1),
+    ("project-clean", 0, 0),
+    ("project-invalid", 1, 0),
+    ("project-invalid-encoding", 1, 0),
+    ("project-invalid-diagnostics", 1, 1),
+    ("project-partial", 1, 1),
+])
+def test_installed_static_cli_json_preserves_findings_and_coverage(
+    installed_wheel: Path, tmp_path: Path, case: str, exit_code: int, matches: int,
+) -> None:
+    result = _installed_static_cli(installed_wheel, tmp_path, case, "--json")
+
+    assert result.returncode == exit_code, result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    assert report["coverage_status"] == ("ok" if exit_code == 0 else "inconclusive")
+    assert report["inconclusive"] is (exit_code == 1)
+    assert report["finding_count"] == len(report["findings"]) == matches
+    if matches:
+        assert report["findings"][0]["rule_id"] == "project.no-web-import"
+    assert report["analysis_scope"] == "single_python_file_static_patterns"
+    assert report["persisted"] is False
+    assert "no_issues" not in report
+    assert "private-rule-error-canary" not in result.stdout + result.stderr
+    assert "private-scanner-error-canary" not in result.stdout + result.stderr
+    assert not (tmp_path / "state").exists()
+
+
+def test_installed_cli_rejects_json_in_assisted_mode(installed_wheel: Path, tmp_path: Path) -> None:
+    result = _installed_static_cli(installed_wheel, tmp_path, "project-assisted", "--json")
+
+    assert result.returncode == 2
+    assert not result.stdout
+    assert "--json requires --mode static" in result.stderr
+    assert not (tmp_path / "state").exists()
+
+
 def _installed_static_cli(
-    installed_wheel: Path, tmp_path: Path, case: str,
+    installed_wheel: Path, tmp_path: Path, case: str, *options: str,
 ) -> subprocess.CompletedProcess[str]:
     environment = {
         name: value for name, value in os.environ.items()
@@ -837,7 +890,7 @@ def _installed_static_cli(
     }
     state_dir = tmp_path / "state"
     return subprocess.run(
-        [sys.executable, "-c", _INSTALLED_STATIC_SCRIPT, str(installed_wheel), case],
+        [sys.executable, "-c", _INSTALLED_STATIC_SCRIPT, str(installed_wheel), case, *options],
         cwd=tmp_path,
         env={**environment, "SECONDPASS_DATA_DIR": str(state_dir),
              "PYTHONDONTWRITEBYTECODE": "1"},
