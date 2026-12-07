@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -644,7 +645,7 @@ def review(
         "--diff",
         help=(
             "Review files from git diff (staged preferred; unstaged if nothing "
-            "is staged). Analyzes whole files, reports only findings on changed lines."
+            "is staged) in assisted mode. Static mode checks tracked working-tree Python changes against HEAD."
         ),
     ),
     max_files: int = typer.Option(
@@ -713,8 +714,40 @@ def review(
         console.print("--rules requires --mode static.", markup=False)
         raise typer.Exit(code=2)
     if mode is ReviewMode.static:
-        if diff or path is None or not path.is_file() or path.suffix != ".py":
-            message = "Static mode currently requires one Python file; directory and diff modes are assisted only."
+        if diff:
+            if path is not None:
+                typer.echo("Use either a Python file or --diff, not both.", err=True)
+                raise typer.Exit(code=2)
+            from app.static_diff import review_static_diff
+            try:
+                report = review_static_diff(rules=rules, max_files=max_files)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                typer.echo("Static diff could not start. Check Git, HEAD and the local rules file.", err=True)
+                raise typer.Exit(code=1) from exc
+            coverage = report["coverage_status"]
+            if json_output:
+                typer.echo(json.dumps(report))
+            else:
+                status = {"ok": "complete", "inconclusive": "incomplete", "not_applicable": "nothing reviewed"}[coverage]
+                console.print(f"Result: {status} (local Python changes against HEAD)", markup=False)
+                console.print(f"Rule matches on changed lines: {report['finding_count']}", markup=False)
+                for finding in report["findings"]:
+                    console.print(Text(f"{finding['path']}:{finding['line']}  {finding['severity']}  {finding['rule_id']}"), soft_wrap=True)
+                    console.print(Text(finding["message"]))
+                    if finding["snippet"]:
+                        console.print(Text(finding["snippet"], style="dim"))
+                for skip in report["skipped_files"]:
+                    console.print(Text(f"Skipped {skip['path']}: {skip['reason']}"))
+                if report["untracked_python_omitted"]:
+                    console.print(f"Untracked Python files not checked: {report['untracked_python_omitted']}. Add them to Git to include them.")
+                if coverage == "inconclusive":
+                    console.print("Coverage is incomplete. Review the omissions and run secondpass doctor if the scanner failed.")
+                elif coverage == "not_applicable":
+                    console.print("No tracked Python additions or replacements were checked.")
+                console.print("Only local static rules were run. This is not a verdict on the whole change.", markup=False)
+            raise typer.Exit(code=1 if coverage == "inconclusive" else 0)
+        if path is None or not path.is_file() or path.suffix != ".py":
+            message = "Static mode requires one Python file or --diff."
             if json_output:
                 typer.echo(message, err=True)
             else:

@@ -186,8 +186,7 @@ even when matches exist. Static scans are not saved to review history yet.
 The bundled rule does not require registry downloads; metrics and version checks
 are disabled. Semgrep must still run on your machine. The real-engine smoke test
 runs on Linux CI. A local Windows check with Semgrep 1.171.0 also verified
-matching, allowed, and invalid-rule cases through the installed MCP server. Directory and
-diff reviews, the API and dashboard remain assisted workflows. MCP also supports
+matching, allowed, and invalid-rule cases through the installed MCP server. Directory reviews, the API and dashboard remain assisted workflows. MCP also supports
 the file-only static mode described below. Omitting
 `--mode` preserves the existing assisted default and its provider requirements.
 
@@ -231,6 +230,30 @@ The command writes one JSON report to stdout with the same findings, coverage,
 and scope fields as the static MCP tool. Exit status 0 means the scan completed,
 including when rules match. An incomplete scan exits with status 1 and retains
 available matches. Invalid command arguments can fail before a report is produced.
+
+### Review a Python change without model keys
+
+From a Git checkout:
+
+```bash
+secondpass review --mode static --diff --rules path/to/your-rules.yml
+```
+
+The command looks at the **current working tree against HEAD**, including files
+added to the index. It is not a staged-only or GitHub pull request review.
+It scans whole selected Python files and reports only matches that **start on
+added or replaced lines**, with file, line, rule and evidence. Use a local
+Semgrep rules file you trust; if omitted, only the narrow built-in rule runs.
+Untracked files are counted but not read. Deleted files and changes without
+new-side lines cannot produce a finding in this mode. The default limit is
+ten files, adjustable with `--max-files`; each file is capped at 1 MiB.
+
+Add `--json` for the coverage status, selected and skipped paths, rule matches
+and base commit. Exit 0 means a completed check or nothing applicable, not
+“safe to merge.” Incomplete coverage retains available findings and exits 1.
+Non-Python changes, untracked files, and matches beginning outside new lines
+are outside this check. No model, provider key, upload, or saved history.
+This workflow is CLI-only; existing assisted diff and MCP modes are unchanged.
 
 ### Assisted reviews and history
 
