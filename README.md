@@ -264,13 +264,22 @@ should match and one that should not. Try it on the included fixtures:
 secondpass rule-draft 'Always pass a timeout to client.fetch()' --violation examples/rule-draft/violation.py --allowed examples/rule-draft/allowed.py
 ```
 
-This prints the rule and the lines it matched without saving a project file.
-When the examples behave as expected, run the same command with
-`--save project-review.yml`. Then reuse it:
+You should see a match at `violation.py:1` and no match in `allowed.py`.
+Nothing is saved during preview. Add `--save project-review.yml` to the same
+command to save the verified draft as a new file.
+
+Use the same rule on your next change. From the Git repository root, edit a
+tracked Python file and run:
 
 ```bash
-secondpass review path/to/service.py --mode static --rules project-review.yml
+secondpass review --mode static --diff --rules project-review.yml
 ```
+
+For example, a new `client.fetch("weekly-report")` call should be listed by
+file and line. Add `timeout=15` and rerun; that call no longer matches. The
+check compares tracked Python lines with `HEAD`; it skips untracked files
+and does not report existing matches on untouched lines. To check an entire
+file instead, run `secondpass review path/to/service.py --mode static --rules project-review.yml`.
 
 The command supports requiring an explicit keyword, banning a named call,
 and recommending one call instead of another. For example, try

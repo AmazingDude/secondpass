@@ -1,3 +1,6 @@
+import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -130,3 +133,47 @@ def test_allowed_example_cannot_hide_a_match_with_a_suppression(tmp_path):
     assert result.exit_code == 1, result.output
     assert "suppression" in result.output
     assert not dest.exists()
+
+
+def test_drafted_rule_can_be_rerun_on_changed_lines(tmp_path, monkeypatch):
+    try:
+        resolve_semgrep()
+    except FileNotFoundError:
+        pytest.skip("Semgrep not installed")
+    if not shutil.which("git"):
+        pytest.skip("Git not installed")
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    service = tmp_path / "service.py"
+    old_call = 'client.fetch("old")\n'
+    service.write_text(old_call + "x = 1\n", encoding="utf-8")
+    git("init", "-q")
+    git("add", "--", service.name)
+    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+        "-c", "commit.gpgsign=false", "commit", "-qm", "baseline")
+
+    monkeypatch.chdir(tmp_path)
+    cli = CliRunner()
+    rule = tmp_path / "project-review.yml"
+    saved = cli.invoke(app, ["rule-draft", "Always pass a timeout to client.fetch()",
+                             *examples(tmp_path), "--save", str(rule)])
+    assert saved.exit_code == 0, saved.output
+
+    command = ["review", "--mode", "static", "--diff", "--json", "--rules", str(rule)]
+    service.write_text(old_call + 'client.fetch("new")\n', encoding="utf-8")
+    changed = cli.invoke(app, command)
+    assert changed.exit_code == 0, changed.output
+    report = json.loads(changed.stdout)
+    assert report["coverage_status"] == "ok"
+    assert [(f["path"], f["line"], f["rule_id"]) for f in report["findings"]] == [
+        ("service.py", 2, "local.require-timeout.client.fetch")
+    ]
+
+    service.write_text(old_call + 'client.fetch("new", timeout=15)\n', encoding="utf-8")
+    fixed = cli.invoke(app, command)
+    assert fixed.exit_code == 0, fixed.output
+    fixed_report = json.loads(fixed.stdout)
+    assert fixed_report["coverage_status"] == "ok"
+    assert fixed_report["findings"] == []
