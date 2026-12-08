@@ -1,0 +1,1 @@
+client.fetch("weekly-report")

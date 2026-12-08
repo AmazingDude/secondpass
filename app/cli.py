@@ -37,6 +37,53 @@ def main() -> None:
     """Personal security review agent."""
 
 
+@app.command("rule-draft")
+def rule_draft_cmd(
+    comment: str = typer.Argument(..., help="A review comment about a Python function call."),
+    violation: list[Path] = typer.Option(
+        ..., "--violation", help="Python example that should match; repeatable.",
+    ),
+    allowed: list[Path] = typer.Option(
+        ..., "--allowed", help="Python example that should not match; repeatable.",
+    ),
+    save: Path | None = typer.Option(
+        None, "--save", help="Save to a new .yml/.yaml file only after examples pass.",
+    ),
+) -> None:
+    """Draft and test a local rule from a supported PR comment. No API key needed."""
+    from app.rule_draft import draft_rule, preview_rule, rule_yaml
+
+    try:
+        if save is not None:
+            if save.as_posix().startswith("//") or save.suffix not in {".yaml", ".yml"}:
+                raise ValueError("--save must be a local .yml or .yaml file.")
+            if save.exists():
+                raise ValueError("Output file already exists; choose a new name.")
+        rule = draft_rule(comment)
+        results = preview_rule(rule, violation, allowed)
+        typer.echo(f"Rule: {rule['message']}")
+        for expectation, path, lines in results:
+            name = json.dumps(path.name, ensure_ascii=True)[1:-1]
+            if lines:
+                locations = ", ".join(f"{name}:{line}" for line in lines)
+                typer.echo(f"  {expectation}: {locations}")
+            else:
+                typer.echo(f"  {expectation}: {name}: no matches")
+        if any(bool(lines) != (kind == "violation") for kind, _, lines in results):
+            raise ValueError("Examples did not behave as expected. No rule saved.")
+        typer.echo("Every supplied example behaved as expected.")
+        if save is None:
+            typer.echo(rule_yaml(rule), nl=False)
+            typer.echo("Preview only. Re-run with --save <new-file.yml> to use this rule.")
+        else:
+            with save.open("x", encoding="utf-8", newline="\n") as output:
+                output.write(rule_yaml(rule))
+            typer.echo(f"Rule saved to {save}. Use it with review --mode static --rules.")
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+
 @app.command()
 def doctor() -> None:
     """Inspect local packages, the Semgrep launcher and state paths."""

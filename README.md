@@ -213,7 +213,7 @@ the selected file, matching rule IDs and source locations. Paths are resolved
 from the directory where you run the command. Missing files or directories are
 rejected; invalid rules or incomplete scans exit nonzero, retaining available
 matches. `--rules` requires `--mode static` and accepts a local file, not a registry
-name or URL. Rules are not discovered or generated automatically.
+name or URL. Rules are not discovered automatically.
 
 This example checks one import pattern in the selected Python file; it does not
 check indirect dependencies or establish a repository-wide architecture contract.
@@ -254,6 +254,40 @@ and base commit. Exit 0 means a completed check or nothing applicable, not
 Non-Python changes, untracked files, and matches beginning outside new lines
 are outside this check. No model, provider key, upload, or saved history.
 This workflow is CLI-only; existing assisted diff and MCP modes are unchanged.
+
+### Turn a review comment into a local rule
+
+Paste a comment about a named Python call and provide one short example that
+should match and one that should not. Try it on the included fixtures:
+
+```bash
+secondpass rule-draft 'Always pass a timeout to client.fetch()' --violation examples/rule-draft/violation.py --allowed examples/rule-draft/allowed.py
+```
+
+This prints the rule and the lines it matched without saving a project file.
+When the examples behave as expected, run the same command with
+`--save project-review.yml`. Then reuse it:
+
+```bash
+secondpass review path/to/service.py --mode static --rules project-review.yml
+```
+
+The command supports requiring an explicit keyword, banning a named call,
+and recommending one call instead of another. For example, try
+`Do not call print()` or `Use logger.info() instead of print()`. Replacement
+rules flag the old call; they do not edit files. Scope qualifiers such as
+“only in handlers” and general instructions such as “make retries reliable”
+are not supported. The timeout example checks the presence of the keyword,
+not whether its value is sensible or whether a `**kwargs` dictionary contains it.
+
+For a useful allowed example, show the same call with the requested change.
+Remove any inline Semgrep suppressions from the examples. Repeat
+`--violation` or `--allowed` to cover more examples. A draft only
+saves to a new file when every positive example matches, every allowed
+example stays clear, and Semgrep completes the scan. This tests the rule
+on your examples, not every possible use. Review the rule and try it on
+a representative change before sharing it with your team. No GitHub
+login, model key, or execution of example code is required.
 
 ### Assisted reviews and history
 
