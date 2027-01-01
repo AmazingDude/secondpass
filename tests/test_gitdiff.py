@@ -1,4 +1,3 @@
-import os
 import subprocess
 from pathlib import Path
 
@@ -87,5 +86,6 @@ def test_diff_arguments_disable_user_diff_settings(monkeypatch, tmp_path):
         assert "--no-ext-diff" in args
         assert "--no-textconv" in args
         assert "--no-renames" in args
-        assert "diff.mnemonicPrefix=false" in args
-        assert args.index("-c") < args.index("diff")
+        mp_idx = args.index("diff.mnemonicPrefix=false")
+        assert mp_idx > 0 and args[mp_idx - 1] == "-c"
+        assert mp_idx < args.index("diff")
