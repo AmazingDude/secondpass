@@ -221,10 +221,11 @@ secondpass/
 ```
 
 Deeper docs:
+- [ROADMAP.md](ROADMAP.md): Core wedge priorities and `v0.3.0` direction
 - [ARCHITECTURE.md](ARCHITECTURE.md): Supervisor, Security/Architecture workers, and data flow
 - [benchmark/REPORT.md](benchmark/REPORT.md): Scored benchmark methodology, provider comparisons, and honest limits
 - [CONTRIBUTING.md](CONTRIBUTING.md): Local setup, CI verification commands, and contributor guidelines
-- [SECURITY.md](SECURITY.md): Private vulnerability reporting and safety boundaries
+- [SECURITY.md](SECURITY.md) & [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md): Private vulnerability reporting, safety boundaries, and PR security review checklist
 - [CHANGELOG.md](CHANGELOG.md): Release history
 
 ---

@@ -113,7 +113,7 @@ jobs:
                   repo,
                   state: "open",
                   assignee: commenter,
-                  per_page: 5,
+                  per_page: 100,
                 });
                 const openIssues = existing.filter((item) => !item.pull_request);
                 if (openIssues.length >= 1) {
