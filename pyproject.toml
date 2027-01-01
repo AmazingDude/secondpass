@@ -55,7 +55,7 @@ Issues = "https://github.com/AmazingDude/secondpass/issues"
 Changelog = "https://github.com/AmazingDude/secondpass/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-memory = ["chromadb"]
+memory = ["chromadb", "tokenizers<1"]
 dev = ["pytest>=8", "setuptools>=61", "packaging>=24"]
 
 [project.scripts]
