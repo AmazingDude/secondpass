@@ -187,7 +187,7 @@ export function getJob(jobId: string) {
 }
 
 export function getJobAudit(jobId: string) {
-  return request<JobAuditPayload>(`/reviews/jobs/${jobId}/audit`);
+  return request<JobAuditPayload>(`/reviews/jobs/${encodeURIComponent(jobId)}/audit`);
 }
 
 export function getReview(reviewId: number) {
