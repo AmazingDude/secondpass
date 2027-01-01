@@ -7,6 +7,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 ### Added
 - Keyless changed-line Python review (`secondpass review --mode static --diff`)
   with configurable `--base <ref>`, coverage tracking for deleted/skipped/untracked

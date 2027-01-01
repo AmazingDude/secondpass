@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "secondpass"
-version = "0.1.0"
+version = "0.2.0"
 description = "Executable code-review memory and policy guardrails for AI coding agents and PRs"
 readme = "README.md"
 license = { file = "LICENSE" }
