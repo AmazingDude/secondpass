@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 DecisionStatus = Literal[
     "confirmed",
@@ -27,6 +29,10 @@ SUPPRESSING_STATUSES: frozenset[str] = frozenset(
 )
 
 REPO_DECISIONS_RELPATH = Path(".secondpass-decisions.json")
+
+
+class DecisionsFileError(ValueError):
+    """A repository decisions file contains invalid data."""
 
 
 def _normalize_repo_path(path: str) -> str:
@@ -105,8 +111,13 @@ def load_repo_decisions(repo_root: Path) -> list[RepoDecision]:
     path = decisions_file_path(repo_root)
     if not path.is_file():
         return []
-    raw = path.read_text(encoding="utf-8")
-    parsed = RepoDecisionsFile.model_validate_json(raw)
+    try:
+        raw = path.read_text(encoding="utf-8")
+        parsed = RepoDecisionsFile.model_validate_json(raw)
+    except (UnicodeDecodeError, ValidationError) as exc:
+        raise DecisionsFileError(
+            f"{path.name} is invalid. Check its UTF-8 encoding, JSON, and schema."
+        ) from exc
     return parsed.decisions
 
 
@@ -120,10 +131,27 @@ def save_repo_decision(repo_root: Path, decision: RepoDecision) -> Path:
     existing = load_repo_decisions(repo_root) if path.is_file() else []
     payload = RepoDecisionsFile(decisions=[*existing, decision])
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload.model_dump(mode="json"), indent=2) + "\n",
-        encoding="utf-8",
-    )
+    temp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f"{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temp_file:
+            temp_path = Path(temp_file.name)
+            temp_file.write(
+                json.dumps(payload.model_dump(mode="json"), indent=2) + "\n"
+            )
+            temp_file.flush()
+            os.fsync(temp_file.fileno())
+
+        os.replace(temp_path, path)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
     return path
 
 

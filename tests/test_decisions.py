@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import pytest
 from datetime import datetime, timedelta, timezone
 
 from typer.testing import CliRunner
@@ -155,3 +156,66 @@ def test_sqlite_verified_outcome_stores_fingerprint_status_and_expiry(tmp_path):
     assert fetched[0].fingerprint == saved.fingerprint
     assert fetched[0].decision_status == "temporary_exception"
     assert fetched[0].expires_at == expires
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [b"{invalid", b'{"decisions": "invalid"}', b"\xff"],
+)
+def test_cli_rejects_malformed_decisions(tmp_path, payload):
+    path = tmp_path / ".secondpass-decisions.json"
+    path.write_bytes(payload)
+
+    cli = CliRunner()
+
+    listed = cli.invoke(
+        app,
+        ["list-decisions", "--repo-root", str(tmp_path)],
+    )
+    assert listed.exit_code == 2
+    assert path.name in listed.stderr
+    assert "invalid" in listed.stderr.lower()
+
+    recorded = cli.invoke(
+        app,
+        [
+            "record-decision",
+            "--file", "src/example.py",
+            "--rule-id", "local.test",
+            "--status", "confirmed",
+            "--reason", "Test decision",
+            "--repo-root", str(tmp_path),
+        ],
+    )
+    assert recorded.exit_code == 2
+    assert path.name in recorded.stderr
+    assert "invalid" in recorded.stderr.lower()
+    assert path.read_bytes() == payload
+
+
+def test_atomic_save_preserves_original_on_replace_failure(
+    tmp_path, monkeypatch
+):
+    import os
+
+    decision = RepoDecision(
+        fingerprint="sp-example",
+        rule_id="local.test",
+        file_path="src/example.py",
+        status="confirmed",
+        reason="Test decision",
+    )
+
+    path = save_repo_decision(tmp_path, decision)
+    original = path.read_bytes()
+
+    def fail_replace(*args, **kwargs):
+        raise OSError("Simulated replacement failure")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+
+    with pytest.raises(OSError):
+        save_repo_decision(tmp_path, decision)
+
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]

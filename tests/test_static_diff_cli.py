@@ -1,4 +1,5 @@
 import json
+import pytest
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -240,3 +241,30 @@ def test_mcp_static_diff_reviews_changed_lines_without_keys(tmp_path, monkeypatc
     assert report["finding_count"] == 1
     assert report["findings"][0]["path"] == "worker.py"
     assert report["persisted"] is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [b"{invalid", b'{"decisions": "invalid"}', b"\xff"],
+)
+@pytest.mark.parametrize("fail_on_findings", [False, True])
+def test_static_diff_rejects_invalid_decisions(
+    tmp_path, monkeypatch, payload, fail_on_findings
+):
+    path = _init_repo_with_file(tmp_path, "service.py", "x = 1\n")
+    path.write_text("x = 2\n", encoding="utf-8")
+    (tmp_path / ".secondpass-decisions.json").write_bytes(payload)
+
+    monkeypatch.chdir(tmp_path)
+    _mock_semgrep(monkeypatch, path, [])
+
+    args = ["review", "--mode", "static", "--diff", "--json"]
+    if fail_on_findings:
+        args.append("--fail-on-findings")
+
+    result = CliRunner().invoke(app, args)
+
+    assert result.exit_code == (2 if fail_on_findings else 1)
+    assert ".secondpass-decisions.json" in result.stderr
+    assert "invalid" in result.stderr.lower()
+    assert not result.stdout.strip()

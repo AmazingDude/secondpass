@@ -801,10 +801,14 @@ def review(
             if path is not None:
                 typer.echo("Use either a Python file or --diff, not both.", err=True)
                 raise typer.Exit(code=2)
+            from app.decisions import DecisionsFileError
             from app.static_diff import review_static_diff
 
             try:
                 report = review_static_diff(rules=rules, max_files=max_files, base_ref=base)
+            except DecisionsFileError as exc:
+                typer.echo(f"Error: {exc}", err=True)
+                raise typer.Exit(code=2 if fail_on_findings else 1) from exc
             except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
                 typer.echo(
                     "Static diff could not start. Check Git, base ref and the local rules file.",
@@ -1317,6 +1321,7 @@ def record_decision_cmd(
     from pydantic import ValidationError
 
     from app.decisions import (
+        DecisionsFileError,
         RepoDecision,
         compute_finding_fingerprint,
         save_repo_decision,
@@ -1347,7 +1352,11 @@ def record_decision_cmd(
         typer.echo(f"Error: invalid decision ({exc})", err=True)
         raise typer.Exit(code=2) from exc
 
-    saved_path = save_repo_decision(repo_root.resolve(), decision)
+    try:
+        saved_path = save_repo_decision(repo_root.resolve(), decision)
+    except DecisionsFileError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
     typer.echo(
         f"Recorded {decision.status} for {decision.fingerprint} "
         f"({decision.rule_id} in {decision.file_path}) -> {saved_path}"
@@ -1364,9 +1373,13 @@ def list_decisions_cmd(
     json_output: bool = typer.Option(False, "--json", help="Emit decisions as JSON."),
 ) -> None:
     """List active and expired repo decisions from .secondpass-decisions.json."""
-    from app.decisions import load_repo_decisions, resolve_latest_decisions
+    from app.decisions import DecisionsFileError, load_repo_decisions, resolve_latest_decisions
 
-    decisions = list(resolve_latest_decisions(load_repo_decisions(repo_root.resolve())).values())
+    try:
+        decisions = list(resolve_latest_decisions(load_repo_decisions(repo_root.resolve())).values())
+    except DecisionsFileError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
     if json_output:
         typer.echo(json.dumps([item.model_dump(mode="json") for item in decisions], indent=2))
         return
