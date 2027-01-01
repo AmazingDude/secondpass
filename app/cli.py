@@ -16,6 +16,7 @@ from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
+from app.decisions import _normalize_repo_path
 from app.gitdiff import GitDiffError, collect_diff_selection
 from app.multifile import FileSelection, review_python_files, select_python_files
 from app.progress import ReviewProgress
