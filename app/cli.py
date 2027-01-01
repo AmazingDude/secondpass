@@ -1338,7 +1338,7 @@ def record_decision_cmd(
         decision = RepoDecision(
             fingerprint=fp,
             rule_id=rule_id,
-            file_path=file_path.replace("\\", "/").lstrip("./"),
+            file_path=_normalize_repo_path(file_path),
             status=status,  # type: ignore[arg-type]
             reason=reason.strip(),
             expires_at=parsed_expires,
