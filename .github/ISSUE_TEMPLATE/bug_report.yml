@@ -1,0 +1,42 @@
+name: Bug Report
+description: Report a bug, false positive, false negative, or CLI/MCP crash
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting a bug! Please include enough detail so we can reproduce it cleanly.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior or incorrect finding.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact command, minimal Python snippet, or MCP tool call.
+      placeholder: |
+        1. Run `secondpass review --mode static --diff --json`
+        2. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen (including exit code or coverage_status).
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: Paste output from `secondpass doctor` (no API keys) and your OS.
+      placeholder: |
+        OS: Linux / Windows / macOS
+        Python: 3.12
+        Semgrep: 1.188.0
+    validations:
+      required: true

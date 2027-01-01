@@ -1,0 +1,25 @@
+name: Feature Request
+description: Propose a new CLI command, MCP tool, CI integration, or memory capability
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What recurring review friction or workflow gap does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the expected CLI flags, MCP contract, or output schema.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Can existing tools (Semgrep, Ruff, import-linter, or the host agent) already do this directly?
+    validations:
+      required: false

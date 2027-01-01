@@ -1,8 +1,45 @@
 # Contributing
 
+Thanks for your interest in contributing to `secondpass`!
+
 Start with a focused change and explain which problem it solves. For bug fixes,
 include a regression test that fails before the fix. Keep generated reports,
-credentials, local databases and model traces out of pull requests.
+credentials, local databases (`.secondpass/`), and model traces out of pull
+requests.
+
+## SWoC & First-Time Contributor Guidelines
+
+1. **Pick an unclaimed issue first:** Browse open issues labeled `SWoC27` or
+   `good first issue` and comment on the issue to ask before starting work.
+   Please work on **one issue at a time** so everyone gets a fair chance.
+2. **Keep PRs focused and verified:** Match the issue's acceptance criteria,
+   avoid unrelated refactors, and run the local test commands below before
+   opening a PR.
+3. **Preserve core invariants:**
+   - **Coverage honesty:** Never silently mark a failed, skipped, or
+     incomplete scan as clean.
+   - **Keyless static isolation:** `--mode static` CLI and MCP paths must never
+     require API keys, read `.env`, contact the network, or initialize SQLite
+     or ChromaDB.
+   - **Human confirmation for decisions:** Coding agents must never silently
+     approve or suppress exceptions without explicit human confirmation.
+   - **Untrusted code safety:** Local rule files, examples, and repo docs are
+     analyzed as data and must never be executed as Python code.
+4. **AI assistance:** If you used AI tools to help draft code or tests, note
+   that briefly in the PR template and verify every line and test output
+   yourself before submitting.
+
+## Repository Map
+
+- `app/cli.py`: Typer CLI (`review`, `rule-draft`, `record-decision`, `list-decisions`, `doctor`, `decide`, `audit`).
+- `app/static_review.py` & `app/static_diff.py`: Keyless single-file and changed-line static review engines.
+- `app/rule_draft.py`: Comment-to-rule drafter and snapshot verifier.
+- `app/decisions.py`: Stable line-independent finding fingerprints and `.secondpass-decisions.json` store.
+- `app/mcp_server.py`: Stdio MCP server (`secondpass-mcp`).
+- `app/supervisor.py`, `app/agent.py`, `app/workers/`: Optional BYOK assisted Security and Architecture workers.
+- `app/persistence.py` & `app/verified.py`: SQLite review history, jobs, audit trail, and verified outcomes.
+- `web/`: Optional Vite + React dashboard.
+- `tests/`: Unit, integration, and installed-wheel test suites.
 
 ## Development setup
 

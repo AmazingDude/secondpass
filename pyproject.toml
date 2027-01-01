@@ -5,9 +5,32 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "secondpass"
 version = "0.1.0"
-description = "Personal security + architecture review agent"
+description = "Executable code-review memory and policy guardrails for AI coding agents and PRs"
 readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Rehan Haider" }]
 requires-python = ">=3.10"
+keywords = [
+    "code-review",
+    "mcp",
+    "semgrep",
+    "static-analysis",
+    "security",
+    "ai-agents",
+    "developer-tools",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = [
     "fastapi>=0.115",
     "filelock>=3.32,<4",
@@ -24,6 +47,12 @@ dependencies = [
     "typer",
     "uvicorn>=0.30",
 ]
+
+[project.urls]
+Homepage = "https://github.com/AmazingDude/secondpass"
+Repository = "https://github.com/AmazingDude/secondpass"
+Issues = "https://github.com/AmazingDude/secondpass/issues"
+Changelog = "https://github.com/AmazingDude/secondpass/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 memory = ["chromadb"]

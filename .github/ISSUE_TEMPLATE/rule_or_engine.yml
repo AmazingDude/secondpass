@@ -1,0 +1,27 @@
+name: Rule or Scanner Proposal
+description: Propose a new built-in rule pattern or optional static engine adapter
+labels: ["enhancement", "area: rules"]
+body:
+  - type: textarea
+    id: comment
+    attributes:
+      label: Recurring review comment / policy
+      description: What recurring mistake or architecture boundary should this catch?
+    validations:
+      required: true
+  - type: textarea
+    id: violation
+    attributes:
+      label: Violating example (must match)
+      description: Minimal Python snippet that MUST trigger the check.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: allowed
+    attributes:
+      label: Allowed control example (must NOT match)
+      description: Minimal safe Python snippet that MUST NOT trigger a false positive.
+      render: python
+    validations:
+      required: true
