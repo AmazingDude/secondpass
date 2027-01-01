@@ -32,11 +32,11 @@ def _create_server() -> FastMCP:
 
 
 _INSTRUCTIONS = (
-    "Personal security review agent. Call review_code on a file/directory "
-    "path, or set diff=true to review only git-changed files in the cwd repo. "
-    "For a single Python file without a model key, use mode=static, optionally "
-    "with rules_path pointing to a local Semgrep file. Assisted reviews can "
-    "take 30–120s (Semgrep + LLM); wait for the JSON report."
+    "Executable code-review memory and policy guardrails for coding agents. "
+    "Call review_code with mode=static (no model key required) on a Python file "
+    "or with diff=true to check tracked working-tree Python changes against HEAD, "
+    "optionally passing rules_path to a local Semgrep rule file. "
+    "Assisted mode (default) runs Semgrep + LLM logic review and can take 30-120s."
 )
 mcp = _create_server()
 
@@ -86,8 +86,15 @@ def review_code_tool(
     """
     if mode == "static":
         try:
-            if diff or not path:
-                raise ValueError("Static mode requires a file path without diff.")
+            if diff and path:
+                raise ValueError("Pass either path or diff=true, not both.")
+            if diff:
+                from app.static_diff import review_static_diff
+
+                rules = Path(rules_path) if rules_path is not None else None
+                return _json_report(review_static_diff(rules=rules, max_files=10))
+            if not path:
+                raise ValueError("Static mode requires a file path or diff=true.")
             from app.static_review import review_static_file
 
             return _json_report(review_static_file(path, rules_path=rules_path))

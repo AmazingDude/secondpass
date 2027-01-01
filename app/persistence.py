@@ -165,6 +165,9 @@ class StoredVerifiedOutcome(BaseModel):
     review_id: int | None = None
     file_path: str
     created_at: datetime
+    fingerprint: str | None = None
+    decision_status: str | None = None
+    expires_at: datetime | None = None
 
 
 class StoredAuditEvent(BaseModel):
@@ -249,6 +252,8 @@ def _row_to_audit_event(row: sqlite3.Row) -> StoredAuditEvent:
 
 
 def _row_to_outcome(row: sqlite3.Row) -> StoredVerifiedOutcome:
+    keys = _row_keys(row)
+    raw_expires = row["expires_at"] if "expires_at" in keys else None
     return StoredVerifiedOutcome(
         id=row["id"],
         finding=Finding.model_validate_json(row["finding_json"]),
@@ -258,6 +263,9 @@ def _row_to_outcome(row: sqlite3.Row) -> StoredVerifiedOutcome:
         review_id=row["review_id"],
         file_path=row["file_path"],
         created_at=datetime.fromisoformat(row["created_at"]),
+        fingerprint=row["fingerprint"] if "fingerprint" in keys else None,
+        decision_status=row["decision_status"] if "decision_status" in keys else None,
+        expires_at=datetime.fromisoformat(raw_expires) if raw_expires else None,
     )
 
 
@@ -299,6 +307,18 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_audit_events_job_id
             ON audit_events(job_id, id)
         """
+    )
+    outcome_cols = {
+        row[1] for row in conn.execute("PRAGMA table_info(verified_outcomes)").fetchall()
+    }
+    if "fingerprint" not in outcome_cols:
+        conn.execute("ALTER TABLE verified_outcomes ADD COLUMN fingerprint TEXT")
+    if "decision_status" not in outcome_cols:
+        conn.execute("ALTER TABLE verified_outcomes ADD COLUMN decision_status TEXT")
+    if "expires_at" not in outcome_cols:
+        conn.execute("ALTER TABLE verified_outcomes ADD COLUMN expires_at TEXT")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_outcomes_fingerprint ON verified_outcomes(fingerprint)"
     )
 
 
@@ -551,24 +571,36 @@ def save_verified_outcome(
     file_path: str,
     review_id: int | None = None,
     linked_fix_commit: str | None = None,
+    fingerprint: str | None = None,
+    decision_status: str | None = None,
+    expires_at: datetime | None = None,
     db_path: Path | str | None = None,
     created_at: datetime | None = None,
 ) -> StoredVerifiedOutcome:
     """Store a human accept/reject decision for a finding."""
+    from app.decisions import compute_finding_fingerprint
+
     init_db(db_path)
     finding_model = (
         finding if isinstance(finding, Finding) else Finding.model_validate(finding)
     )
     when = created_at or datetime.now(timezone.utc)
     norm_path = _normalize_path(file_path)
+    resolved_fp = fingerprint or compute_finding_fingerprint(
+        file_path=norm_path,
+        rule_id=finding_model.finding_type,
+        evidence=finding_model.evidence,
+    )
+    resolved_status = decision_status or ("confirmed" if accepted else "false_positive")
 
     with _connection(db_path) as conn:
         cursor = conn.execute(
             """
             INSERT INTO verified_outcomes (
                 finding_json, accepted, reason, linked_fix_commit,
-                review_id, file_path, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                review_id, file_path, created_at,
+                fingerprint, decision_status, expires_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 _dump_model(finding_model),
@@ -578,6 +610,9 @@ def save_verified_outcome(
                 review_id,
                 norm_path,
                 when.isoformat(),
+                resolved_fp,
+                resolved_status,
+                expires_at.isoformat() if expires_at is not None else None,
             ),
         )
         outcome_id = int(cursor.lastrowid)

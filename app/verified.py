@@ -8,6 +8,7 @@ Supervisor never calls this path — it must not auto-save to Chroma.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -225,6 +226,8 @@ def record_finding_decision(
     accepted: bool,
     reason: str,
     linked_fix_commit: str | None = None,
+    decision_status: str | None = None,
+    expires_at: datetime | None = None,
     db_path: Path | str | None = None,
     chroma_persist_directory: Path | str | None = None,
 ) -> FindingDecisionResult:
@@ -257,6 +260,8 @@ def record_finding_decision(
         file_path=stored.file_path,
         review_id=stored.id,
         linked_fix_commit=linked_fix_commit,
+        decision_status=decision_status,
+        expires_at=expires_at,
         db_path=db_path,
     )
     try:

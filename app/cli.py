@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -20,7 +22,7 @@ from app.progress import ReviewProgress
 
 app = typer.Typer(
     name="secondpass",
-    help="Run personal security reviews from the command line.",
+    help="Executable code-review memory and policy guardrails for AI coding agents and PRs.",
     no_args_is_help=True,
 )
 console = Console()
@@ -33,7 +35,55 @@ class ReviewMode(str, Enum):
 
 @app.callback()
 def main() -> None:
-    """Personal security review agent."""
+    """Executable code-review memory and policy guardrails."""
+
+
+@app.command("rule-draft")
+def rule_draft_cmd(
+    comment: str = typer.Argument(..., help="A review comment about a Python function call."),
+    violation: list[Path] = typer.Option(
+        ..., "--violation", help="Python example that should match; repeatable.",
+    ),
+    allowed: list[Path] = typer.Option(
+        ..., "--allowed", help="Python example that should not match; repeatable.",
+    ),
+    save: Path | None = typer.Option(
+        None, "--save", help="Save to a new .yml/.yaml file only after examples pass.",
+    ),
+) -> None:
+    """Draft and test a local rule from a supported PR comment. No API key needed."""
+    from app.rule_draft import draft_rule, preview_rule, rule_yaml
+
+    try:
+        if save is not None:
+            if save.as_posix().startswith("//") or save.suffix not in {".yaml", ".yml"}:
+                raise ValueError("--save must be a local .yml or .yaml file.")
+            if save.exists():
+                raise ValueError("Output file already exists; choose a new name.")
+        rule = draft_rule(comment)
+        results = preview_rule(rule, violation, allowed)
+        typer.echo(f"Rule: {rule['message']}")
+        for expectation, path, lines in results:
+            name = json.dumps(path.name, ensure_ascii=True)[1:-1]
+            if lines:
+                locations = ", ".join(f"{name}:{line}" for line in lines)
+                typer.echo(f"  {expectation}: {locations}")
+            else:
+                typer.echo(f"  {expectation}: {name}: no matches")
+        if any(bool(lines) != (kind == "violation") for kind, _, lines in results):
+            raise ValueError("Examples did not behave as expected. No rule saved.")
+        typer.echo("Every supplied example behaved as expected.")
+        if save is None:
+            typer.echo(rule_yaml(rule), nl=False)
+            typer.echo("Preview only. Re-run with --save <new-file.yml> to use this rule.")
+        else:
+            save.parent.mkdir(parents=True, exist_ok=True)
+            with save.open("x", encoding="utf-8", newline="\n") as output:
+                output.write(rule_yaml(rule))
+            typer.echo(f"Rule saved to {save}. Use it with review --mode static --rules.")
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
 
 
 @app.command()
@@ -108,6 +158,21 @@ def doctor() -> None:
     )
     if problems:
         raise typer.Exit(code=1)
+
+
+def _local_display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(Path.cwd()))
+    except ValueError:
+        return str(path)
+
+
+def _static_exit_code(*, incomplete: bool, finding_count: int, fail_on_findings: bool) -> int:
+    if fail_on_findings:
+        if incomplete:
+            return 2
+        return 1 if finding_count > 0 else 0
+    return 1 if incomplete else 0
 
 
 def _render_scan_detail(finding: dict[str, Any]) -> Panel:
@@ -639,12 +704,25 @@ def review(
     json_output: bool = typer.Option(
         False, "--json", help="Emit one JSON report for --mode static.",
     ),
+    fail_on_findings: bool = typer.Option(
+        False,
+        "--fail-on-findings",
+        help=(
+            "CI gate for --mode static: exit 1 when rule matches exist, "
+            "exit 2 if coverage is incomplete, exit 0 otherwise."
+        ),
+    ),
+    base: str = typer.Option(
+        "HEAD",
+        "--base",
+        help="Git base ref for --mode static --diff (default: HEAD).",
+    ),
     diff: bool = typer.Option(
         False,
         "--diff",
         help=(
             "Review files from git diff (staged preferred; unstaged if nothing "
-            "is staged). Analyzes whole files, reports only findings on changed lines."
+            "is staged) in assisted mode. Static mode checks tracked working-tree Python changes against --base."
         ),
     ),
     max_files: int = typer.Option(
@@ -709,12 +787,102 @@ def review(
     if json_output and mode is not ReviewMode.static:
         typer.echo("--json requires --mode static.", err=True)
         raise typer.Exit(code=2)
+    if fail_on_findings and mode is not ReviewMode.static:
+        typer.echo("--fail-on-findings requires --mode static.", err=True)
+        raise typer.Exit(code=2)
+    if base != "HEAD" and (mode is not ReviewMode.static or not diff):
+        typer.echo("--base requires --mode static --diff.", err=True)
+        raise typer.Exit(code=2)
     if rules is not None and mode is not ReviewMode.static:
         console.print("--rules requires --mode static.", markup=False)
         raise typer.Exit(code=2)
     if mode is ReviewMode.static:
-        if diff or path is None or not path.is_file() or path.suffix != ".py":
-            message = "Static mode currently requires one Python file; directory and diff modes are assisted only."
+        if diff:
+            if path is not None:
+                typer.echo("Use either a Python file or --diff, not both.", err=True)
+                raise typer.Exit(code=2)
+            from app.static_diff import review_static_diff
+
+            try:
+                report = review_static_diff(rules=rules, max_files=max_files, base_ref=base)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                typer.echo(
+                    "Static diff could not start. Check Git, base ref and the local rules file.",
+                    err=True,
+                )
+                raise typer.Exit(code=2 if fail_on_findings else 1) from exc
+            coverage = report["coverage_status"]
+            incomplete = coverage == "inconclusive"
+            if json_output:
+                typer.echo(json.dumps(report))
+            else:
+                status = {
+                    "ok": "complete",
+                    "inconclusive": "incomplete",
+                    "not_applicable": "nothing reviewed",
+                }[coverage]
+                console.print(
+                    f"Result: {status} (local Python changes against {base})",
+                    markup=False,
+                )
+                console.print(
+                    f"Rule matches on changed lines: {report['finding_count']}",
+                    markup=False,
+                )
+                if report.get("suppressed_count"):
+                    console.print(
+                        f"Suppressed by repo decisions: {report['suppressed_count']}",
+                        markup=False,
+                    )
+                if report.get("expired_exceptions"):
+                    console.print(
+                        f"Expired exceptions requiring re-review: {len(report['expired_exceptions'])}",
+                        markup=False,
+                    )
+                for finding in report["findings"]:
+                    console.print(
+                        Text(
+                            f"{finding['path']}:{finding['line']}  "
+                            f"{finding['severity']}  Rule: {finding['rule_id']}"
+                        ),
+                        soft_wrap=True,
+                    )
+                    if finding["message"]:
+                        console.print(Text(finding["message"]))
+                    if finding["snippet"]:
+                        console.print(Text(finding["snippet"], style="dim"))
+                for skip in report["skipped_files"]:
+                    console.print(Text(f"Skipped {skip['path']}: {skip['reason']}"))
+                if report["untracked_python_omitted"]:
+                    console.print(
+                        f"Untracked Python files not checked: {report['untracked_python_omitted']}. "
+                        "Add them to Git to include them.",
+                        markup=False,
+                    )
+                if incomplete:
+                    console.print(
+                        "Coverage is incomplete. Review the omissions and run secondpass doctor if the scanner failed.",
+                        markup=False,
+                    )
+                elif coverage == "not_applicable":
+                    console.print(
+                        "No tracked Python additions or replacements were checked.",
+                        markup=False,
+                    )
+                console.print(
+                    "Only local static rules were run. This is not a verdict on the whole change.",
+                    markup=False,
+                )
+            raise typer.Exit(
+                code=_static_exit_code(
+                    incomplete=incomplete,
+                    finding_count=int(report["finding_count"]),
+                    fail_on_findings=fail_on_findings,
+                )
+            )
+
+        if path is None or not path.is_file() or path.suffix != ".py":
+            message = "Static mode requires one Python file or --diff."
             if json_output:
                 typer.echo(message, err=True)
             else:
@@ -727,28 +895,45 @@ def review(
         except (OSError, ValueError):
             report = None
         incomplete = report is None or report["inconclusive"]
+        matches = report["findings"] if report is not None else []
         if json_output:
             if report is None:
                 typer.echo("Static review could not start. Check the Python file and rules path.", err=True)
             else:
                 typer.echo(json.dumps(report))
-            raise typer.Exit(code=1 if incomplete else 0)
+            raise typer.Exit(
+                code=_static_exit_code(
+                    incomplete=incomplete,
+                    finding_count=len(matches),
+                    fail_on_findings=fail_on_findings,
+                )
+            )
 
-        matches = report["findings"] if report is not None else []
+        status = "incomplete" if incomplete else "complete"
+        console.print(f"Result: {status} (one Python file, static rules only)", markup=False)
         console.print(
-            f"Static mode: local Semgrep rules from {rules}." if rules is not None else
-            "Static mode: limited Python rule pack (subprocess.run with shell=True).",
-            markup=False,
+            Text(
+                f"Static mode: local Semgrep rules from {_local_display_path(rules)}."
+                if rules is not None
+                else "Static mode: limited Python rule pack (subprocess.run with shell=True)."
+            ),
+            soft_wrap=True,
         )
         console.print(f"Static rule matches: {len(matches)}", markup=False)
         for match in matches:
-            console.print(_render_scan_detail({
-                "finding": match,
-                "structured_finding": {"detection_method": "static_rule"},
-            }))
+            console.print(
+                Text(
+                    f"{_local_display_path(Path(match['path']))}:{match['line']}  "
+                    f"{match['severity']}  Rule: {match['rule_id']}"
+                ),
+                soft_wrap=True,
+            )
+            if match["message"]:
+                console.print(Text(match["message"]))
+            if match["snippet"]:
+                console.print(Text(match["snippet"], style="dim"))
         console.print(
-            "Inspect each match in context. No logic or architecture analysis was performed. "
-            "Static scans are not saved to review history yet.",
+            "No logic or architecture analysis was performed. This scan is not saved to history.",
             markup=False,
         )
         if incomplete:
@@ -757,12 +942,18 @@ def review(
                 "The match count is not a complete result.",
                 markup=False,
             )
+            raise typer.Exit(code=2 if fail_on_findings else 1)
+        if matches:
+            console.print("Inspect each match before deciding what to change.", markup=False)
+        else:
+            console.print(
+                "Zero matches only means the selected rules did not match."
+                if rules is not None
+                else "Zero matches only means this rule did not match.",
+                markup=False,
+            )
+        if fail_on_findings and matches:
             raise typer.Exit(code=1)
-        console.print(
-            "Zero matches only means the selected rules did not match." if rules is not None else
-            "Zero matches only means this rule did not match.",
-            markup=False,
-        )
         return
     if diff and path is not None:
         console.print(
@@ -1000,6 +1191,16 @@ def decide(
         "--fix-commit",
         help="Optional linked fix commit hash.",
     ),
+    status: str | None = typer.Option(
+        None,
+        "--status",
+        help="Optional explicit decision status: confirmed, false_positive, accepted_risk, temporary_exception.",
+    ),
+    expires: str | None = typer.Option(
+        None,
+        "--expires",
+        help="Optional UTC expiry date (YYYY-MM-DD or ISO-8601) for temporary exceptions.",
+    ),
 ) -> None:
     """Record a human accept/reject into SQLite; ACCEPT may also promote a Chroma lesson."""
     if accept == reject:
@@ -1008,6 +1209,19 @@ def decide(
             highlight=False,
         )
         raise typer.Exit(code=1)
+
+    parsed_expires: datetime | None = None
+    if expires is not None:
+        try:
+            parsed_expires = datetime.fromisoformat(expires)
+            if parsed_expires.tzinfo is None:
+                parsed_expires = parsed_expires.replace(tzinfo=timezone.utc)
+        except ValueError as exc:
+            console.print(
+                "[bold red]Error:[/bold red] --expires must be YYYY-MM-DD or ISO-8601.",
+                highlight=False,
+            )
+            raise typer.Exit(code=2) from exc
 
     from app.verified import record_finding_decision
 
@@ -1018,6 +1232,8 @@ def decide(
             accepted=accept,
             reason=reason,
             linked_fix_commit=linked_fix_commit,
+            decision_status=status,
+            expires_at=parsed_expires,
         )
     except ValueError as exc:
         console.print(f"[bold red]Error:[/bold red] {exc}", highlight=False)
@@ -1064,6 +1280,123 @@ def decide(
             padding=(1, 2),
         )
     )
+
+
+@app.command("record-decision")
+def record_decision_cmd(
+    file_path: str = typer.Option(..., "--file", help="Repo-relative path to the finding file."),
+    rule_id: str = typer.Option(..., "--rule-id", help="Rule ID or finding type."),
+    status: str = typer.Option(
+        ...,
+        "--status",
+        help="Decision status: confirmed, false_positive, accepted_risk, or temporary_exception.",
+    ),
+    reason: str = typer.Option(..., "--reason", "-r", help="Required human reason."),
+    snippet: str = typer.Option(
+        "",
+        "--snippet",
+        help="Code snippet or evidence text used to compute the stable finding fingerprint.",
+    ),
+    expires: str | None = typer.Option(
+        None,
+        "--expires",
+        help="Optional UTC expiry date (YYYY-MM-DD or ISO-8601), recommended for temporary_exception.",
+    ),
+    revoke: bool = typer.Option(
+        False,
+        "--revoke",
+        help="Mark this finding decision revoked so future scans surface the finding again.",
+    ),
+    repo_root: Path = typer.Option(
+        Path("."),
+        "--repo-root",
+        help="Repository root where .secondpass-decisions.json is stored.",
+    ),
+) -> None:
+    """Record a fingerprinted decision in .secondpass-decisions.json (no API key or DB needed)."""
+    from pydantic import ValidationError
+
+    from app.decisions import (
+        RepoDecision,
+        compute_finding_fingerprint,
+        save_repo_decision,
+    )
+
+    parsed_expires: datetime | None = None
+    if expires is not None:
+        try:
+            parsed_expires = datetime.fromisoformat(expires)
+            if parsed_expires.tzinfo is None:
+                parsed_expires = parsed_expires.replace(tzinfo=timezone.utc)
+        except ValueError as exc:
+            typer.echo("Error: --expires must be YYYY-MM-DD or ISO-8601.", err=True)
+            raise typer.Exit(code=2) from exc
+
+    fp = compute_finding_fingerprint(file_path=file_path, rule_id=rule_id, evidence=snippet)
+    try:
+        decision = RepoDecision(
+            fingerprint=fp,
+            rule_id=rule_id,
+            file_path=file_path.replace("\\", "/").lstrip("./"),
+            status=status,  # type: ignore[arg-type]
+            reason=reason.strip(),
+            expires_at=parsed_expires,
+            revoked=revoke,
+        )
+    except ValidationError as exc:
+        typer.echo(f"Error: invalid decision ({exc})", err=True)
+        raise typer.Exit(code=2) from exc
+
+    saved_path = save_repo_decision(repo_root.resolve(), decision)
+    typer.echo(
+        f"Recorded {decision.status} for {decision.fingerprint} "
+        f"({decision.rule_id} in {decision.file_path}) -> {saved_path}"
+    )
+
+
+@app.command("list-decisions")
+def list_decisions_cmd(
+    repo_root: Path = typer.Option(
+        Path("."),
+        "--repo-root",
+        help="Repository root containing .secondpass-decisions.json.",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit decisions as JSON."),
+) -> None:
+    """List active and expired repo decisions from .secondpass-decisions.json."""
+    from app.decisions import load_repo_decisions, resolve_latest_decisions
+
+    decisions = list(resolve_latest_decisions(load_repo_decisions(repo_root.resolve())).values())
+    if json_output:
+        typer.echo(json.dumps([item.model_dump(mode="json") for item in decisions], indent=2))
+        return
+    if not decisions:
+        console.print("No repo decisions found in .secondpass-decisions.json.")
+        return
+
+    table = Table(title="Repo decisions (.secondpass-decisions.json)")
+    table.add_column("Fingerprint")
+    table.add_column("Status")
+    table.add_column("Rule", overflow="fold")
+    table.add_column("File", overflow="fold")
+    table.add_column("Expires")
+    table.add_column("Reason", overflow="fold")
+
+    for item in decisions:
+        state = item.status
+        if item.revoked:
+            state = f"{state} (revoked)"
+        elif item.is_expired():
+            state = f"{state} (expired)"
+        table.add_row(
+            item.fingerprint,
+            state,
+            item.rule_id,
+            item.file_path,
+            item.expires_at.date().isoformat() if item.expires_at else "-",
+            item.reason,
+        )
+    console.print(table)
 
 
 @app.command("list-outcomes")
