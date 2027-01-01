@@ -5,6 +5,7 @@
 [![Windows Package](https://github.com/AmazingDude/secondpass/actions/workflows/windows-package.yml/badge.svg)](https://github.com/AmazingDude/secondpass/actions/workflows/windows-package.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/AmazingDude/secondpass?style=social)](https://github.com/AmazingDude/secondpass/stargazers)
 
 **Executable code-review memory and policy guardrails for AI coding agents and PRs.**
 
@@ -233,6 +234,8 @@ Deeper docs:
 ## Contributing & SWoC
 
 Contributions are welcome! Check [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, test commands, and our [open issues](https://github.com/AmazingDude/secondpass/issues) labeled `SWoC27` and `good first issue`.
+
+If `secondpass` saves you from repeating PR review comments, consider giving the repo a star so other developers can discover it.
 
 ## License
 

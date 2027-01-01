@@ -13,22 +13,30 @@ from app.cli import app
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _WORKFLOW_USES_RE = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 _SHA_PIN_RE = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+
+
+def _plain(text: str) -> str:
+    return _ANSI_RE.sub("", text)
 
 
 def test_readme_documents_keyless_cli_commands_and_flags() -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     runner = CliRunner()
+    env = {"NO_COLOR": "1", "TERM": "dumb"}
 
-    root_help = runner.invoke(app, ["--help"])
+    root_help = runner.invoke(app, ["--help"], env=env)
     assert root_help.exit_code == 0, root_help.output
+    root_text = _plain(root_help.output)
     for command in ("review", "rule-draft", "record-decision", "list-decisions", "doctor"):
-        assert command in root_help.output, f"Missing CLI command in --help: {command}"
+        assert command in root_text, f"Missing CLI command in --help: {command}"
         assert f"secondpass {command}" in readme, f"README.md missing documented command: {command}"
 
-    review_help = runner.invoke(app, ["review", "--help"])
+    review_help = runner.invoke(app, ["review", "--help"], env=env)
     assert review_help.exit_code == 0, review_help.output
+    review_text = _plain(review_help.output)
     for flag in ("--mode", "--diff", "--base", "--rules", "--json", "--fail-on-findings"):
-        assert flag in review_help.output, f"Missing CLI flag in review --help: {flag}"
+        assert flag in review_text, f"Missing CLI flag in review --help: {flag}"
         assert flag in readme, f"README.md missing documented flag: {flag}"
 
 
