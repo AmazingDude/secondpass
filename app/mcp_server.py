@@ -60,16 +60,18 @@ def review_code_tool(
     optional memory of past lessons, optional web context, and an LLM explanation/fix.
     Set memory_enabled=false to skip lesson indexing and retrieval.
 
-    Use mode="static" for one Python file without provider credentials, dotenv,
+    Use mode="static" with `path` to review one Python file or with
+    `diff=true` (omit path) to review tracked working-tree Python changes
+    against HEAD. Static mode requires no provider credentials, dotenv,
     lesson memory or web access. An optional rules_path selects a local Semgrep
-    file instead of bundled rules. Static mode ignores memory_enabled, rejects
-    diff, and returns raw rule matches with coverage_status/inconclusive for the
+    file instead of bundled rules. Static mode ignores memory_enabled and
+    returns raw rule matches with coverage_status/inconclusive for the
     selected scan, analysis_scope and persisted=false. No no_issues or confidence
     gate is inferred; zero matches only means the selected rules did not match.
     Static results are not saved to history. Assisted mode remains the default;
     rules_path is only supported in static mode.
 
-    Modes (mutually exclusive):
+    Assisted mode inputs (mutually exclusive):
     - path mode: pass `path` to a file or directory (absolute or relative).
     - diff mode: set `diff=true` (omit path) to review the current git repo's
       staged changes, or unstaged if nothing is staged. Whole files are scanned;
@@ -102,8 +104,19 @@ def review_code_tool(
             return _json_report({
                 "mode": "static", "coverage_status": "inconclusive", "inconclusive": True,
                 "finding_count": 0, "findings": [],
-                "analysis_scope": "single_python_file_static_patterns", "persisted": False,
-                "error": "Static review could not run. Check the Python file, local rules and Semgrep installation.",
+                "analysis_scope": (
+                    "tracked_working_tree_vs_head_finding_start_lines"
+                    if diff
+                    else "single_python_file_static_patterns"
+                ),
+                "persisted": False,
+                "error": (
+                    "Static diff review could not run. Check the Git repository, "
+                    "local rules and Semgrep installation."
+                    if diff
+                    else "Static review could not run. Check the Python file, "
+                    "local rules and Semgrep installation."
+                ),
             })
     if mode != "assisted" or rules_path is not None:
         return _json_report({

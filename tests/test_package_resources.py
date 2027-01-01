@@ -993,3 +993,54 @@ def test_installed_static_cli_handles_malformed_output_without_traceback(
     assert result.returncode == 1, result.stdout + result.stderr
     assert "Static review incomplete" in result.stdout
     assert "Traceback" not in result.stderr
+
+def test_mcp_static_docstring_supports_diff():
+    from app.mcp_server import review_code_tool
+
+    doc = " ".join((review_code_tool.__doc__ or "").split())
+
+    assert "rejects diff" not in doc
+    assert "diff=true" in doc.lower()
+
+
+def test_mcp_static_diff_failure_reports_correct_scope(monkeypatch):
+    from app.mcp_server import review_code_tool
+
+    def mock_failure(*args, **kwargs):
+        raise ValueError("Static diff review failed")
+
+    monkeypatch.setattr(
+        "app.static_diff.review_static_diff", mock_failure
+    )
+
+    report = json.loads(
+        review_code_tool(mode="static", diff=True)
+    )
+
+    assert report["inconclusive"] is True
+    assert report["coverage_status"] == "inconclusive"
+    assert report["analysis_scope"] == (
+        "tracked_working_tree_vs_head_finding_start_lines"
+    )
+    assert "diff" in report["error"].lower()
+
+
+def test_mcp_static_file_failure_preserves_scope(monkeypatch):
+    from app.mcp_server import review_code_tool
+
+    def mock_failure(*args, **kwargs):
+        raise ValueError("Static file review failed")
+
+    monkeypatch.setattr(
+        "app.static_review.review_static_file", mock_failure
+    )
+
+    report = json.loads(
+        review_code_tool(mode="static", path="example.py")
+    )
+
+    assert report["inconclusive"] is True
+    assert report["coverage_status"] == "inconclusive"
+    assert report["analysis_scope"] == (
+        "single_python_file_static_patterns"
+    )
