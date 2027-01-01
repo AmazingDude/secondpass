@@ -172,7 +172,18 @@ def collect_diff_selection(start: Path | None = None) -> DiffSelection:
     """
     repo_root = _find_repo_root(start)
     # Keep Unicode names readable by the existing unified-diff parser.
-    diff_args = ["-c", "core.quotePath=false", "diff", "--no-color", "--unified=3"]
+    diff_args = [
+        "-c",
+        "core.quotePath=false",
+        "-c",
+        "diff.mnemonicPrefix=false",
+        "diff",
+        "--no-color",
+        "--unified=3",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+    ]
 
     staged = _run_git([*diff_args, "--staged"], cwd=repo_root)
     if staged.returncode != 0:
