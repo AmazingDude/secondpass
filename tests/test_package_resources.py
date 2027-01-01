@@ -993,3 +993,29 @@ def test_installed_static_cli_handles_malformed_output_without_traceback(
     assert result.returncode == 1, result.stdout + result.stderr
     assert "Static review incomplete" in result.stdout
     assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("case, coverage, count", [
+    ("project-finding", "ok", 1),
+    ("project-clean", "ok", 0),
+    ("project-partial", "inconclusive", 1),
+])
+def test_installed_static_cli_markdown_output(
+    installed_wheel: Path, tmp_path: Path, case: str,
+    coverage: str, count: int,
+) -> None:
+    result = _installed_static_cli(
+        installed_wheel, tmp_path, case, "--format", "markdown"
+    )
+
+    assert result.returncode == (1 if coverage == "inconclusive" else 0)
+    assert f"**Coverage:** {coverage}" in result.stdout
+    assert f"**Findings:** {count}" in result.stdout
+    assert ("Coverage is incomplete" in result.stdout) == (
+        coverage == "inconclusive"
+    )
+
+    if count:
+        assert "project.no-web-import" in result.stdout
+
+    assert not (tmp_path / "state").exists()
