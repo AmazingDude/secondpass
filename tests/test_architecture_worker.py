@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+import json
+import subprocess
+import sys
+
+from app.architecture_rules import review_import_boundaries
 
 from app.context import ContextFile
 from app.schema import Finding
@@ -18,6 +23,129 @@ from app.workers.architecture_worker import (
     is_soft_only_smell,
     run_architecture_worker,
 )
+
+
+def test_static_architecture_forbidden_and_allowed_imports(tmp_path: Path) -> None:
+    for package in ("services", "web", "domain"):
+        directory = tmp_path / package
+        directory.mkdir()
+        (directory / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "web" / "views.py").write_text("value = 1\n", encoding="utf-8")
+    (tmp_path / "domain" / "model.py").write_text("value = 1\n", encoding="utf-8")
+    (tmp_path / "services" / "one.py").write_text(
+        "from web import views as ui\nfrom domain import model as data\nimport fastapi\nimport os\n", encoding="utf-8"
+    )
+    (tmp_path / "services" / "two.py").write_text(
+        "import web.views as screens\n", encoding="utf-8"
+    )
+    config = tmp_path / "architecture.json"
+    config.write_text(json.dumps({"forbidden": [{"source": "services", "target": "web",
+                                              "rule_id": "no-services-web"}]}), encoding="utf-8")
+    report = review_import_boundaries(tmp_path, config=config)
+
+    assert report["coverage_status"] == "ok"
+    assert [(f["path"], f["line"], f["rule_id"]) for f in report["findings"]] == [
+        ("services/one.py", 1, "no-services-web"),
+        ("services/two.py", 1, "no-services-web"),
+    ]
+    assert all(f["detection_method"] == "static_rule" for f in report["findings"])
+    assert "from web import views as ui" in report["findings"][0]["snippet"]
+
+
+def test_static_architecture_never_calls_untrusted_code(tmp_path: Path) -> None:
+    (tmp_path / "services").mkdir()
+    (tmp_path / "services" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "services" / "bad.py").write_text("import web\nif (\n", encoding="utf-8")
+    (tmp_path / "services" / "dynamic.py").write_text(
+        "module = __import__('web')\n", encoding="utf-8"
+    )
+    config = tmp_path / "architecture.json"
+    config.write_text(json.dumps({"forbidden": [{"source": "services", "target": "web",
+                                              "rule_id": "no-services-web"}]}), encoding="utf-8")
+
+    report = review_import_boundaries(tmp_path, config=config)
+    assert report["coverage_status"] == "inconclusive"
+    assert any("SyntaxError" in item["reason"] for item in report["incomplete"])
+    assert any("Dynamic import" in item["reason"] for item in report["incomplete"])
+
+
+def test_static_architecture_skips_generated_paths_and_symlinks(tmp_path: Path) -> None:
+    (tmp_path / "services").mkdir()
+    (tmp_path / "services" / "service.py").write_text("import os\n", encoding="utf-8")
+    for ignored in (".venv", ".secondpass", "node_modules", "build"):
+        directory = tmp_path / ignored
+        directory.mkdir()
+        (directory / "untrusted.py").write_text("__import__('web')\n", encoding="utf-8")
+    config = tmp_path / "architecture.json"
+    config.write_text(json.dumps({"forbidden": [{"source": "services", "target": "web",
+                                               "rule_id": "no-services-web"}]}), encoding="utf-8")
+    report = review_import_boundaries(tmp_path, config=config)
+    assert report["coverage_status"] == "ok"
+    assert report["files_checked"] == 1
+
+    link = tmp_path / "linked.py"
+    link.symlink_to(tmp_path / "services" / "service.py")
+    assert review_import_boundaries(tmp_path, config=config)["files_checked"] == 1
+    import pytest
+    with pytest.raises(ValueError, match="symlink"):
+        review_import_boundaries(link, config=config)
+
+
+def test_static_architecture_tracks_import_module_alias(tmp_path: Path) -> None:
+    (tmp_path / "services.py").write_text(
+        "from importlib import import_module as load\nload('web')\n", encoding="utf-8"
+    )
+    config = tmp_path / "architecture.json"
+    config.write_text(json.dumps({"forbidden": [{"source": "services", "target": "web",
+                                               "rule_id": "no-services-web"}]}), encoding="utf-8")
+    report = review_import_boundaries(tmp_path, config=config)
+    assert report["coverage_status"] == "inconclusive"
+    assert any(item["line"] == 2 and "Dynamic import" in item["reason"] for item in report["incomplete"])
+
+
+def test_static_architecture_cli_reports_violation(tmp_path: Path) -> None:
+    for package in ("services", "web"):
+        directory = tmp_path / package
+        directory.mkdir()
+        (directory / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "services" / "api.py").write_text("import web\n", encoding="utf-8")
+    config = tmp_path / "architecture.json"
+    config.write_text(json.dumps({"forbidden": [{"source": "services", "target": "web",
+                                              "rule_id": "no-services-web"}]}), encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "app.cli", "architecture-check", str(tmp_path),
+         "--config", str(config), "--json", "--fail-on-findings"],
+        cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert json.loads(result.stdout)["findings"][0]["rule_id"] == "no-services-web"
+
+
+def test_static_architecture_relative_import_coverage_and_cli_exit(tmp_path: Path) -> None:
+    package = tmp_path / "services"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "ok.py").write_text("from . import helpers\nimport os\n", encoding="utf-8")
+    (package / "helpers.py").write_text("value = 1\n", encoding="utf-8")
+    config = tmp_path / "architecture.json"
+    config.write_text(json.dumps({"forbidden": [{"source": "services", "target": "web",
+                                               "rule_id": "no-services-web"}]}), encoding="utf-8")
+
+    command = [sys.executable, "-m", "app.cli", "architecture-check", str(tmp_path),
+               "--config", str(config), "--json", "--fail-on-findings"]
+    result = subprocess.run(command, cwd=Path(__file__).resolve().parents[1],
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["coverage_status"] == "ok"
+
+    (package / "ok.py").write_text("from . import missing\n", encoding="utf-8")
+    result = subprocess.run(command, cwd=Path(__file__).resolve().parents[1],
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 2, result.stderr
+    assert json.loads(result.stdout)["coverage_status"] == "inconclusive"
 
 
 def test_system_prompt_encodes_fp_hardening_rules() -> None:
