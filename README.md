@@ -156,6 +156,10 @@ The `review_code` tool supports keyless static mode directly:
 
 In static mode, `secondpass-mcp` does not read `.env`, contact external LLM providers, or touch SQLite/ChromaDB.
 
+It also exposes keyless repo decision memory tools backed by `.secondpass-decisions.json`:
+- `list_decisions`: returns the latest active, expired (`expired: true`), and revoked decisions so coding agents inspect exemptions before suggesting fixes.
+- `record_decision`: appends a fingerprinted decision only when called with explicit `human_confirmed=true` after asking the human user first.
+
 ---
 
 ## Optional: Assisted LLM Reviews, SQLite History & Dashboard
