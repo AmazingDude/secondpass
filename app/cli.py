@@ -912,8 +912,132 @@ def review(
                 )
             )
 
+        if path is not None and path.is_dir():
+            from app.decisions import DecisionsFileError
+            from app.static_review import review_static_directory
+
+            try:
+                report = review_static_directory(
+                    path,
+                    rules_path=rules,
+                    max_files=max_files,
+                    include_init=include_init,
+                    include=include or (),
+                    exclude=exclude or (),
+                )
+            except DecisionsFileError as exc:
+                typer.echo(f"Error: {exc}", err=True)
+                raise typer.Exit(code=2 if fail_on_findings else 1) from exc
+            except (OSError, ValueError) as exc:
+                typer.echo(
+                    "Static directory review could not start. Check the directory path, options, and local rules file.",
+                    err=True,
+                )
+                raise typer.Exit(code=2 if fail_on_findings else 1) from exc
+
+            coverage = report["coverage_status"]
+            incomplete = bool(report["inconclusive"])
+            matches = report["findings"]
+            if selected_format is OutputFormat.json:
+                typer.echo(json.dumps(report))
+            elif selected_format is OutputFormat.markdown:
+                typer.echo(format_static_markdown(report), nl=False)
+            else:
+                status = {
+                    "ok": "complete",
+                    "inconclusive": "incomplete",
+                    "not_applicable": "nothing reviewed",
+                }[coverage]
+                console.print(f"Result: {status} (directory, static rules only)", markup=False)
+                console.print(
+                    Text(
+                        f"Static mode: local Semgrep rules from {_local_display_path(rules)}."
+                        if rules is not None
+                        else "Static mode: limited Python rule pack (subprocess.run with shell=True)."
+                    ),
+                    soft_wrap=True,
+                )
+                console.print(
+                    f"Files scanned: {report['selected_count']} of {report['eligible_count']} eligible "
+                    f"({report['discovered_count']} discovered, max {report['max_files']})",
+                    markup=False,
+                )
+                if report["omitted_by_cap"]:
+                    console.print(
+                        f"Omitted by --max-files cap: {report['omitted_by_cap']} eligible Python file(s). "
+                        "Raise --max-files or narrow with --include/--exclude to scan more.",
+                        markup=False,
+                    )
+                skipped_counts = report["skipped_counts"]
+                skipped_parts = [
+                    f"{skipped_counts[key]} {label}"
+                    for key, label in (
+                        ("init", "__init__.py"),
+                        ("trivial", "trivial"),
+                        ("include", "outside --include"),
+                        ("exclude", "matched --exclude"),
+                    )
+                    if skipped_counts.get(key)
+                ]
+                if skipped_parts:
+                    console.print(f"Skipped: {', '.join(skipped_parts)}", markup=False)
+                console.print(f"Static rule matches: {report['finding_count']}", markup=False)
+                if report.get("suppressed_count"):
+                    console.print(
+                        f"Suppressed by repo decisions: {report['suppressed_count']}",
+                        markup=False,
+                    )
+                if report.get("expired_exceptions"):
+                    console.print(
+                        f"Expired exceptions requiring re-review: {len(report['expired_exceptions'])}",
+                        markup=False,
+                    )
+                for match in matches:
+                    console.print(
+                        Text(
+                            f"{match['path']}:{match['line']}  "
+                            f"{match['severity']}  Rule: {match['rule_id']}"
+                        ),
+                        soft_wrap=True,
+                    )
+                    if match["message"]:
+                        console.print(Text(match["message"]))
+                    if match["snippet"]:
+                        console.print(Text(match["snippet"], style="dim"))
+                console.print(
+                    "No logic or architecture analysis was performed. This scan is not saved to history.",
+                    markup=False,
+                )
+                if incomplete:
+                    console.print(
+                        "Static review incomplete. Verify Semgrep runs in this environment and can scan the selected files. "
+                        "The match count is not a complete result.",
+                        markup=False,
+                    )
+                elif coverage == "not_applicable":
+                    console.print(
+                        "No eligible Python files were found to scan.",
+                        markup=False,
+                    )
+                elif matches:
+                    console.print("Inspect each match before deciding what to change.", markup=False)
+                else:
+                    console.print(
+                        "Zero matches only means the selected rules did not match."
+                        if rules is not None
+                        else "Zero matches only means this rule did not match.",
+                        markup=False,
+                    )
+            raise typer.Exit(
+                code=_static_exit_code(
+                    incomplete=incomplete,
+                    finding_count=int(report["finding_count"]),
+                    fail_on_findings=fail_on_findings,
+                )
+            )
+
         if path is None or not path.is_file() or path.suffix != ".py":
-            message = "Static mode requires one Python file or --diff."
+            message = "Static mode requires a Python file, directory, or --diff."
             if selected_format is not OutputFormat.text:
                 typer.echo(message, err=True)
             else:

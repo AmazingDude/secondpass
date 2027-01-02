@@ -91,6 +91,14 @@ def format_static_markdown(report: Mapping[str, Any]) -> str:
                 f"- {_text(item['path'])}: {_text(item['reason'])}"
             )
 
+    omitted_by_cap = report.get("omitted_by_cap", 0)
+
+    if omitted_by_cap:
+        lines.extend([
+            "",
+            f"**Eligible Python files omitted by --max-files cap:** {omitted_by_cap}",
+        ])
+
     omitted = report.get("untracked_python_omitted", 0)
 
     if omitted:
