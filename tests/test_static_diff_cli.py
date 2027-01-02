@@ -243,6 +243,34 @@ def test_mcp_static_diff_reviews_changed_lines_without_keys(tmp_path, monkeypatc
     assert report["persisted"] is False
 
 
+def test_mcp_review_code_docstring_describes_static_diff_support():
+    doc = review_code_tool.__doc__ or ""
+    assert "rejects diff" not in doc.lower()
+    assert "diff=true" in doc.lower()
+    assert "tracked working-tree" in doc.lower()
+
+
+def test_mcp_static_diff_failure_reports_diff_scope(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    report = json.loads(review_code_tool(mode="static", diff=True))
+    assert report["mode"] == "static"
+    assert report["inconclusive"] is True
+    assert report["coverage_status"] == "inconclusive"
+    assert report["analysis_scope"] == "tracked_working_tree_vs_head_finding_start_lines"
+    assert report["persisted"] is False
+    assert "git repository" in report["error"].lower()
+    assert "python file" not in report["error"].lower()
+
+
+def test_mcp_static_file_failure_keeps_single_file_scope(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    report = json.loads(review_code_tool(mode="static", path="missing.py"))
+    assert report["inconclusive"] is True
+    assert report["coverage_status"] == "inconclusive"
+    assert report["analysis_scope"] == "single_python_file_static_patterns"
+    assert "Python file" in report["error"]
+
+
 @pytest.mark.parametrize(
     "payload",
     [b"{invalid", b'{"decisions": "invalid"}', b"\xff"],

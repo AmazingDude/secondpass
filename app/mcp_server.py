@@ -60,10 +60,12 @@ def review_code_tool(
     optional memory of past lessons, optional web context, and an LLM explanation/fix.
     Set memory_enabled=false to skip lesson indexing and retrieval.
 
-    Use mode="static" for one Python file without provider credentials, dotenv,
-    lesson memory or web access. An optional rules_path selects a local Semgrep
-    file instead of bundled rules. Static mode ignores memory_enabled, rejects
-    diff, and returns raw rule matches with coverage_status/inconclusive for the
+    Use mode="static" without provider credentials, dotenv, lesson memory or web
+    access. Pass a Python path to scan one file, or set diff=true (omit path) to
+    scan tracked working-tree Python changes against HEAD. An optional
+    rules_path selects a local Semgrep file instead of bundled rules. Static
+    mode ignores memory_enabled, accepts either path or diff=true (not both),
+    and returns raw rule matches with coverage_status/inconclusive for the
     selected scan, analysis_scope and persisted=false. No no_issues or confidence
     gate is inferred; zero matches only means the selected rules did not match.
     Static results are not saved to history. Assisted mode remains the default;
@@ -99,11 +101,20 @@ def review_code_tool(
 
             return _json_report(review_static_file(path, rules_path=rules_path))
         except Exception:  # noqa: BLE001 — keep errors safe and the MCP process alive
+            if diff and not path:
+                analysis_scope = "tracked_working_tree_vs_head_finding_start_lines"
+                error = (
+                    "Static diff review could not run. Check the git repository, "
+                    "local rules and Semgrep installation."
+                )
+            else:
+                analysis_scope = "single_python_file_static_patterns"
+                error = "Static review could not run. Check the Python file, local rules and Semgrep installation."
             return _json_report({
                 "mode": "static", "coverage_status": "inconclusive", "inconclusive": True,
                 "finding_count": 0, "findings": [],
-                "analysis_scope": "single_python_file_static_patterns", "persisted": False,
-                "error": "Static review could not run. Check the Python file, local rules and Semgrep installation.",
+                "analysis_scope": analysis_scope, "persisted": False,
+                "error": error,
             })
     if mode != "assisted" or rules_path is not None:
         return _json_report({
