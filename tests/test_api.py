@@ -6,6 +6,12 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import Mock
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
 
 import pytest
 from fastapi.testclient import TestClient
@@ -97,6 +103,42 @@ def _fake_combined(path: str) -> dict:
     report["persisted_review_ids"] = persisted
     report["summary"]["persisted_review_ids"] = persisted
     return report
+
+
+def test_api_version(client: TestClient) -> None:
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    with pyproject.open("rb") as f:
+        expected_version = tomllib.load(f)["project"]["version"]
+    assert client.get("/openapi.json").json()["info"]["version"] == expected_version
+
+
+@pytest.mark.parametrize(
+    "workers, max_files, expected",
+    [(0, 1, 422), (17, 1, 422), (1, 0, 422), (1, 201, 422), (1, 1, 202), (16, 200, 202)],
+)
+def test_submit_limits(
+    client: TestClient, tmp_path: Path, monkeypatch, workers: int, max_files: int, expected: int
+) -> None:
+    submit = Mock(return_value=Mock(job_id="test-job"))
+    monkeypatch.setattr("app.api.job_store.submit", submit)
+    response = client.post(
+        "/reviews", json={"path": str(tmp_path), "workers": workers, "max_files": max_files}
+    )
+    assert response.status_code == expected
+    if expected == 422:
+        submit.assert_not_called()
+    else:
+        submit.assert_called_once()
+
+
+@pytest.mark.parametrize("max_files, expected", [(0, 422), (1, 200), (200, 200), (201, 422)])
+def test_preview_limits(
+    client: TestClient, tmp_path: Path, max_files: int, expected: int
+) -> None:
+    response = client.get(
+        "/reviews/preview", params={"path": str(tmp_path), "max_files": max_files}
+    )
+    assert response.status_code == expected
 
 
 def test_submit_poll_completed_shape(client: TestClient, tmp_path: Path, monkeypatch) -> None:

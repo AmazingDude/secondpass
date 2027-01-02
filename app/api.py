@@ -6,6 +6,7 @@ SQLite. Abandoned jobs are interrupted on lookup, never automatically resumed.
 
 from __future__ import annotations
 
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -31,13 +32,18 @@ from app.persistence import (
 )
 from app.verified import record_finding_decision
 
+try:
+    API_VERSION = version("secondpass")
+except PackageNotFoundError:
+    API_VERSION = "0.2.0"  # Running from an uninstalled source checkout.
+
 app = FastAPI(
     title="secondpass",
     description=(
         "Personal review API. Submit a path for async Security+Architecture "
         "review, poll job status, fetch persisted reviews, record verified outcomes."
     ),
-    version="0.1.0",
+    version=API_VERSION,
 )
 
 # Browser dashboard (Vite default); no auth — local-dev origins only.
@@ -56,8 +62,8 @@ app.add_middleware(
 class ReviewSubmit(BaseModel):
     path: str = Field(..., min_length=1, description="File or directory to review.")
     memory_enabled: bool = Field(True, description="Use saved lesson memory during review.")
-    workers: int = Field(2, ge=1, description="Concurrent file reviews for directories.")
-    max_files: int = Field(10, ge=1, description="Maximum eligible files for directories.")
+    workers: int = Field(2, ge=1, le=16, description="Concurrent file reviews for directories.")
+    max_files: int = Field(10, ge=1, le=200, description="Maximum eligible files for directories.")
     include_init: bool = False
     include: list[str] = Field(default_factory=list)
     exclude: list[str] = Field(default_factory=list)
@@ -185,7 +191,7 @@ def submit_review(body: ReviewSubmit) -> JobAccepted:
 @app.get("/reviews/preview")
 def preview_review(
     path: str = Query(..., min_length=1),
-    max_files: int = Query(10, ge=1),
+    max_files: int = Query(10, ge=1, le=200),
     include_init: bool = False,
     include: list[str] = Query(default=[]),
     exclude: list[str] = Query(default=[]),
