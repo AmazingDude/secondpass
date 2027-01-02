@@ -95,7 +95,7 @@ def review_static_directory(
     )
     omitted_by_cap = max(0, selection.eligible_count - selection.selected_count)
 
-    incomplete = False
+    scan_failed = False
     matches: list[Finding] = []
     if selection.selected:
         source = selected_rules if selected_rules is not None else files("app").joinpath("static_rules.yml")
@@ -105,7 +105,7 @@ def review_static_directory(
                 try:
                     batch_matches = run_static_scan([str(item) for item in batch], config_path=rule_file)
                 except ScanError as exc:
-                    incomplete = True
+                    scan_failed = True
                     batch_matches = exc.findings
                 matches.extend(batch_matches)
 
@@ -131,6 +131,7 @@ def review_static_directory(
             findings, repo_decisions
         )
 
+    incomplete = scan_failed or selection.capped
     coverage = "inconclusive" if incomplete else "ok" if selection.selected else "not_applicable"
     report: dict[str, Any] = {
         "mode": "static",
@@ -138,6 +139,7 @@ def review_static_directory(
         "rules_path": str(selected_rules) if selected_rules is not None else None,
         "coverage_status": coverage,
         "inconclusive": incomplete,
+        "scan_failed": scan_failed,
         "analysis_scope": "bounded_directory_static_patterns",
         "max_files": max_files,
         "discovered_count": selection.discovered_count,

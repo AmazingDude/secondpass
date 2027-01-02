@@ -15,6 +15,7 @@ from rich.panel import Panel
 from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
+from typer.core import TyperCommand
 
 from app.gitdiff import GitDiffError, collect_diff_selection
 from app.multifile import FileSelection, review_python_files, select_python_files
@@ -689,7 +690,32 @@ def _display_multi_file_summary(aggregate: dict[str, Any], *, root: Path) -> Non
     )
 
 
-@app.command()
+class _ReviewCommand(TyperCommand):
+    """Reject static-mode network paths before Typer resolves or stats them."""
+
+    def make_parser(self, ctx: Any) -> Any:
+        parser = super().make_parser(ctx)
+        parse_args = parser.parse_args
+
+        def parse_with_local_validation(args: list[str]) -> Any:
+            parsed = parse_args(args)
+            options = parsed[0]
+            if options.get("mode") == ReviewMode.static.value:
+                from app.static_review import _validate_local_paths
+
+                inputs = [options[name] for name in ("path", "rules") if options.get(name) is not None]
+                try:
+                    _validate_local_paths(inputs)
+                except ValueError as exc:
+                    typer.echo(str(exc), err=True)
+                    raise typer.Exit(code=2 if options.get("fail_on_findings") else 1) from exc
+            return parsed
+
+        parser.parse_args = parse_with_local_validation
+        return parser
+
+
+@app.command(cls=_ReviewCommand)
 def review(
     path: Path | None = typer.Argument(
         None,
@@ -912,6 +938,14 @@ def review(
                 )
             )
 
+        from app.static_review import _validate_local_paths
+
+        try:
+            _validate_local_paths([item for item in (path, rules) if item is not None])
+        except ValueError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=2 if fail_on_findings else 1) from exc
+
         if path is not None and path.is_dir():
             from app.decisions import DecisionsFileError
             from app.static_review import review_static_directory
@@ -1008,7 +1042,22 @@ def review(
                     "No logic or architecture analysis was performed. This scan is not saved to history.",
                     markup=False,
                 )
-                if incomplete:
+                if incomplete and report["capped"] and not report["scan_failed"]:
+                    console.print(
+                        f"Static review incomplete. {report['omitted_by_cap']} eligible Python file(s) were omitted by --max-files. "
+                        "Raise --max-files or narrow with --include/--exclude and scan again. "
+                        "The match count is not a complete result.",
+                        markup=False,
+                    )
+                elif incomplete and report["capped"]:
+                    console.print(
+                        f"Static review incomplete. {report['omitted_by_cap']} eligible Python file(s) were omitted by --max-files. "
+                        "Raise --max-files or narrow with --include/--exclude. "
+                        "Verify Semgrep runs in this environment and can scan the selected files. "
+                        "The match count is not a complete result.",
+                        markup=False,
+                    )
+                elif incomplete:
                     console.print(
                         "Static review incomplete. Verify Semgrep runs in this environment and can scan the selected files. "
                         "The match count is not a complete result.",
