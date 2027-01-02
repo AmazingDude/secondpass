@@ -33,6 +33,12 @@ class ReviewMode(str, Enum):
     static = "static"
 
 
+class OutputFormat(str, Enum):
+    text = "text"
+    json = "json"
+    markdown = "markdown"
+
+
 @app.callback()
 def main() -> None:
     """Executable code-review memory and policy guardrails."""
@@ -704,6 +710,10 @@ def review(
     json_output: bool = typer.Option(
         False, "--json", help="Emit one JSON report for --mode static.",
     ),
+    output_format: OutputFormat | None = typer.Option(
+        None, "--format",
+        help="Output format for --mode static: text, json, or markdown.",
+    ),
     fail_on_findings: bool = typer.Option(
         False,
         "--fail-on-findings",
@@ -787,6 +797,19 @@ def review(
     if json_output and mode is not ReviewMode.static:
         typer.echo("--json requires --mode static.", err=True)
         raise typer.Exit(code=2)
+    if output_format is not None and mode is not ReviewMode.static:
+        typer.echo("--format requires --mode static.", err=True)
+        raise typer.Exit(code=2)
+
+    if json_output and output_format not in (None, OutputFormat.json):
+        typer.echo("--json conflicts with the selected --format.", err=True)
+        raise typer.Exit(code=2)
+
+    selected_format = (
+        OutputFormat.json if json_output
+        else output_format or OutputFormat.text
+    )
+
     if fail_on_findings and mode is not ReviewMode.static:
         typer.echo("--fail-on-findings requires --mode static.", err=True)
         raise typer.Exit(code=2)
@@ -797,6 +820,8 @@ def review(
         console.print("--rules requires --mode static.", markup=False)
         raise typer.Exit(code=2)
     if mode is ReviewMode.static:
+        from app.static_report import format_static_markdown
+
         if diff:
             if path is not None:
                 typer.echo("Use either a Python file or --diff, not both.", err=True)
@@ -817,8 +842,10 @@ def review(
                 raise typer.Exit(code=2 if fail_on_findings else 1) from exc
             coverage = report["coverage_status"]
             incomplete = coverage == "inconclusive"
-            if json_output:
+            if selected_format is OutputFormat.json:
                 typer.echo(json.dumps(report))
+            elif selected_format is OutputFormat.markdown:
+                typer.echo(format_static_markdown(report), nl=False)
             else:
                 status = {
                     "ok": "complete",
@@ -887,7 +914,7 @@ def review(
 
         if path is None or not path.is_file() or path.suffix != ".py":
             message = "Static mode requires one Python file or --diff."
-            if json_output:
+            if selected_format is not OutputFormat.text:
                 typer.echo(message, err=True)
             else:
                 console.print(message, markup=False)
@@ -900,11 +927,13 @@ def review(
             report = None
         incomplete = report is None or report["inconclusive"]
         matches = report["findings"] if report is not None else []
-        if json_output:
+        if selected_format is not OutputFormat.text:
             if report is None:
                 typer.echo("Static review could not start. Check the Python file and rules path.", err=True)
-            else:
+            elif selected_format is OutputFormat.json:
                 typer.echo(json.dumps(report))
+            else:
+                typer.echo(format_static_markdown(report), nl=False)
             raise typer.Exit(
                 code=_static_exit_code(
                     incomplete=incomplete,

@@ -268,3 +268,108 @@ def test_static_diff_rejects_invalid_decisions(
     assert ".secondpass-decisions.json" in result.stderr
     assert "invalid" in result.stderr.lower()
     assert not result.stdout.strip()
+
+
+@pytest.mark.parametrize("flags", [
+    ["--json", "--format", "markdown"],
+    ["--format", "markdown", "--json"],
+    ["--json", "--format", "text"],
+])
+def test_static_rejects_conflicting_output_formats(flags):
+    result = CliRunner().invoke(
+        app, ["review", "--mode", "static", "--diff", *flags]
+    )
+    assert result.exit_code == 2
+    assert "conflicts" in result.stderr
+    assert not result.stdout.strip()
+
+
+@pytest.mark.parametrize("returncode, coverage", [
+    (0, "ok"),
+    (2, "inconclusive"),
+])
+def test_static_diff_markdown_output(
+    tmp_path, monkeypatch, returncode, coverage
+):
+    path = _init_repo_with_file(tmp_path, "service.py", "x = 1\n")
+    path.write_text("x = 2\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    _mock_semgrep(monkeypatch, path, [], returncode=returncode)
+
+    result = CliRunner().invoke(
+        app, ["review", "--mode", "static", "--diff",
+              "--format", "markdown"]
+    )
+
+    assert result.exit_code == (0 if returncode == 0 else 1)
+    assert f"**Coverage:** {coverage}" in result.stdout
+    assert "**Findings:** 0" in result.stdout
+    assert ("Coverage is incomplete" in result.stdout) == (returncode != 0)
+
+
+def test_static_markdown_formatter_includes_report_details():
+    from app.static_report import format_static_markdown
+
+    finding = {
+        "path": "service.py",
+        "line": 3,
+        "severity": "WARNING",
+        "rule_id": "local.avoid.print",
+        "message": "Avoid print",
+        "fingerprint": "sp-example",
+        "decision": {
+            "expired": True,
+            "expires_at": "2026-12-01T00:00:00+00:00",
+            "reason": "Migration window",
+        },
+    }
+
+    report = {
+        "coverage_status": "inconclusive",
+        "finding_count": 1,
+        "findings": [finding],
+        "suppressed_count": 2,
+        "expired_exceptions": [finding],
+        "skipped_files": [
+            {"path": "other.py", "reason": "file limit reached"}
+        ],
+        "untracked_python_omitted": 1,
+    }
+
+    output = format_static_markdown(report)
+
+    assert "Coverage is incomplete" in output
+    assert "service.py:3" in output
+    assert "WARNING" in output
+    assert "local.avoid.print" in output
+    assert "Avoid print" in output
+    assert "sp-example" in output
+    assert "Suppressed decisions:** 2" in output
+    assert "Expired exceptions requiring re-review" in output
+    assert "Migration window" in output
+    assert "other.py" in output
+    assert "Untracked Python files omitted:** 1" in output
+
+
+def test_static_diff_output_format_compatibility(tmp_path, monkeypatch):
+    path = _init_repo_with_file(tmp_path, "service.py", "x = 1\n")
+    path.write_text("x = 2\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    _mock_semgrep(monkeypatch, path, [])
+
+    cli = CliRunner()
+    args = ["review", "--mode", "static", "--diff"]
+
+    legacy = cli.invoke(app, args + ["--json"])
+    explicit = cli.invoke(app, args + ["--format", "json"])
+    combined = cli.invoke(app, args + ["--json", "--format", "json"])
+
+    assert legacy.exit_code == explicit.exit_code == combined.exit_code == 0
+    assert json.loads(legacy.stdout) == json.loads(explicit.stdout)
+    assert json.loads(legacy.stdout) == json.loads(combined.stdout)
+
+    default = cli.invoke(app, args)
+    text = cli.invoke(app, args + ["--format", "text"])
+
+    assert default.exit_code == text.exit_code == 0
+    assert default.stdout == text.stdout
