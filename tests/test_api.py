@@ -5,9 +5,13 @@ from __future__ import annotations
 import threading
 import time
 from datetime import datetime, timezone
-from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import Mock
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
 
 import pytest
 from fastapi.testclient import TestClient
@@ -102,7 +106,10 @@ def _fake_combined(path: str) -> dict:
 
 
 def test_api_version(client: TestClient) -> None:
-    assert client.get("/openapi.json").json()["info"]["version"] == version("secondpass")
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    with pyproject.open("rb") as f:
+        expected_version = tomllib.load(f)["project"]["version"]
+    assert client.get("/openapi.json").json()["info"]["version"] == expected_version
 
 
 @pytest.mark.parametrize(
