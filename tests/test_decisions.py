@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from app.cli import app
 from app.decisions import (
     RepoDecision,
+    _normalize_repo_path,
     annotate_findings_with_decisions,
     compute_finding_fingerprint,
     load_repo_decisions,
@@ -34,6 +35,24 @@ def test_fingerprint_is_stable_across_path_separators_and_whitespace():
     assert fp1 == fp2
     assert fp1.startswith("sp-")
     assert len(fp1) == 19
+
+
+def test_normalize_repo_path_preserves_hidden_paths():
+    assert _normalize_repo_path(".github/workflows/ci.yml") == ".github/workflows/ci.yml"
+    assert _normalize_repo_path("./.github/workflows/ci.yml") == ".github/workflows/ci.yml"
+    assert _normalize_repo_path(".env.example") == ".env.example"
+    assert _normalize_repo_path("./src/app.py") == "src/app.py"
+    assert _normalize_repo_path("././src/app.py") == "src/app.py"
+    assert _normalize_repo_path("src\\app.py") == "src/app.py"
+    assert _normalize_repo_path("/src/app.py") == "src/app.py"
+
+
+def test_fingerprint_distinguishes_hidden_and_visible_paths():
+    hidden = compute_finding_fingerprint(file_path=".github/workflows/ci.yml", rule_id="r", evidence="e")
+    visible = compute_finding_fingerprint(file_path="github/workflows/ci.yml", rule_id="r", evidence="e")
+    prefixed = compute_finding_fingerprint(file_path="./.github/workflows/ci.yml", rule_id="r", evidence="e")
+    assert hidden != visible
+    assert hidden == prefixed
 
 
 def test_decisions_suppress_active_exceptions_and_resurface_expired_or_revoked(tmp_path):

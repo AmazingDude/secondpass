@@ -36,7 +36,10 @@ class DecisionsFileError(ValueError):
 
 
 def _normalize_repo_path(path: str) -> str:
-    return path.replace("\\", "/").lstrip("./")
+    normalized = path.replace("\\", "/").lstrip("/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:].lstrip("/")
+    return normalized
 
 
 def _normalize_snippet(text: str) -> str:

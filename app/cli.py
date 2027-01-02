@@ -16,6 +16,7 @@ from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
+from app.decisions import _normalize_repo_path
 from app.gitdiff import GitDiffError, collect_diff_selection
 from app.multifile import FileSelection, review_python_files, select_python_files
 from app.progress import ReviewProgress
@@ -1371,7 +1372,7 @@ def record_decision_cmd(
         decision = RepoDecision(
             fingerprint=fp,
             rule_id=rule_id,
-            file_path=file_path.replace("\\", "/").lstrip("./"),
+            file_path=_normalize_repo_path(file_path),
             status=status,  # type: ignore[arg-type]
             reason=reason.strip(),
             expires_at=parsed_expires,
