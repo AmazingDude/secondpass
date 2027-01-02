@@ -1,4 +1,4 @@
-"""MCP server exposing secondpass security review as a single tool.
+"""MCP server exposing secondpass review and repo decision memory tools.
 
 IMPORTANT for Cursor: do NOT run this manually in a terminal while Cursor MCP
 is enabled — Cursor spawns its own stdio process. A second instance can look
@@ -13,11 +13,15 @@ from __future__ import annotations
 
 import json
 import traceback
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.server import Settings
+from pydantic import StrictBool, ValidationError
+
+from app.decisions import DecisionStatus
 
 
 def _create_server() -> FastMCP:
@@ -36,14 +40,39 @@ _INSTRUCTIONS = (
     "Call review_code with mode=static (no model key required) on a Python file "
     "or with diff=true to check tracked working-tree Python changes against HEAD, "
     "optionally passing rules_path to a local Semgrep rule file. "
-    "Assisted mode (default) runs Semgrep + LLM logic review and can take 30-120s."
+    "Assisted mode (default) runs Semgrep + LLM logic review and can take 30-120s. "
+    "Call list_decisions (keyless) to inspect active, expired, and revoked repo "
+    "decisions in .secondpass-decisions.json before suggesting fixes. "
+    "Never call record_decision unless a human user has explicitly confirmed the "
+    "decision and pass human_confirmed=true."
 )
 mcp = _create_server()
 
 
-def _json_report(report: dict[str, Any]) -> str:
-    """Serialize the agent report for MCP clients (text content)."""
+def _json_report(report: dict[str, Any] | list[Any]) -> str:
+    """Serialize structured MCP tool output as JSON text."""
     return json.dumps(report, indent=2, default=str, ensure_ascii=False)
+
+
+def _resolve_repo_root(repo_root: str) -> Path:
+    if not isinstance(repo_root, str) or not repo_root.strip():
+        raise ValueError("repo_root must be a non-empty directory path.")
+    resolved = Path(repo_root).expanduser().resolve()
+    if not resolved.exists() or not resolved.is_dir():
+        raise ValueError(f"repo_root directory does not exist: {resolved}")
+    return resolved
+
+
+def _parse_expires_utc(expires: str | None) -> datetime | None:
+    if expires is None:
+        return None
+    raw = expires.strip()
+    if not raw:
+        raise ValueError("expires must be YYYY-MM-DD or ISO-8601 when provided.")
+    parsed = datetime.fromisoformat(raw)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
 
 
 @mcp.tool(name="review_code")
@@ -195,6 +224,137 @@ def review_code_tool(
         )
 
     return _json_report(report)
+
+
+@mcp.tool(name="list_decisions")
+def list_decisions_tool(repo_root: str = ".") -> str:
+    """List latest active, expired, and revoked repo decisions from .secondpass-decisions.json.
+
+    Keyless and local-only: does not read .env, call any LLM provider, or
+    initialize SQLite or ChromaDB. Returns a JSON list where each entry
+    includes explicit ``expired`` and ``revoked`` booleans so coding agents can
+    inspect exceptions and surface expired exemptions for re-review before
+    suggesting fixes.
+
+    If ``repo_root`` is invalid or ``.secondpass-decisions.json`` is malformed,
+    returns a JSON error object with ``error`` and ``decisions: []``.
+    """
+    from app.decisions import (
+        DecisionsFileError,
+        load_repo_decisions,
+        resolve_latest_decisions,
+    )
+
+    try:
+        root = _resolve_repo_root(repo_root)
+        decisions = list(resolve_latest_decisions(load_repo_decisions(root)).values())
+    except (DecisionsFileError, ValueError, OSError) as exc:
+        return _json_report({"error": str(exc), "decisions": []})
+
+    return _json_report(
+        [
+            {
+                **item.model_dump(mode="json"),
+                "expired": item.is_expired(),
+            }
+            for item in decisions
+        ]
+    )
+
+
+@mcp.tool(name="record_decision")
+def record_decision_tool(
+    file_path: str,
+    rule_id: str,
+    status: DecisionStatus,
+    reason: str,
+    snippet: str = "",
+    expires: str | None = None,
+    revoke: bool = False,
+    repo_root: str = ".",
+    human_confirmed: StrictBool = False,
+) -> str:
+    """Record a fingerprinted human decision in .secondpass-decisions.json.
+
+    IMPORTANT — HUMAN CONFIRMATION REQUIRED: Coding agents must NEVER silently
+    approve, suppress, or revoke findings on their own. Always ask the human
+    user to confirm the exact file, rule, status, reason, and optional expiry
+    first, and only call this tool with ``human_confirmed=true`` after they
+    explicitly approve.
+
+    Keyless and local-only: does not read .env, call any LLM provider, or
+    initialize SQLite or ChromaDB. Reuses the same line-independent fingerprint
+    (``sp-...``) and append-only atomic storage as ``secondpass record-decision``.
+    """
+    from app.decisions import (
+        DecisionsFileError,
+        RepoDecision,
+        compute_finding_fingerprint,
+        save_repo_decision,
+    )
+
+    if type(human_confirmed) is not bool or not human_confirmed:
+        return _json_report(
+            {
+                "error": (
+                    "human_confirmed must be explicitly set to true after asking "
+                    "the user to confirm this decision. No changes were written."
+                ),
+                "recorded": False,
+            }
+        )
+
+    try:
+        root = _resolve_repo_root(repo_root)
+        parsed_expires = _parse_expires_utc(expires)
+        normalized_rule = rule_id.strip() if isinstance(rule_id, str) else ""
+        normalized_reason = reason.strip() if isinstance(reason, str) else ""
+        normalized_path = (
+            file_path.replace("\\", "/").lstrip("./")
+            if isinstance(file_path, str)
+            else ""
+        )
+        fingerprint = compute_finding_fingerprint(
+            file_path=file_path if isinstance(file_path, str) else "",
+            rule_id=normalized_rule,
+            evidence=snippet,
+        )
+        decision = RepoDecision(
+            fingerprint=fingerprint,
+            rule_id=normalized_rule,
+            file_path=normalized_path,
+            status=status,
+            reason=normalized_reason,
+            expires_at=parsed_expires,
+            revoked=revoke,
+        )
+        saved_path = save_repo_decision(root, decision)
+    except ValidationError as exc:
+        return _json_report(
+            {
+                "error": f"Invalid decision: {exc}",
+                "recorded": False,
+            }
+        )
+    except (DecisionsFileError, ValueError, OSError) as exc:
+        return _json_report({"error": str(exc), "recorded": False})
+
+    return _json_report(
+        {
+            "recorded": True,
+            "fingerprint": decision.fingerprint,
+            "rule_id": decision.rule_id,
+            "file_path": decision.file_path,
+            "status": decision.status,
+            "reason": decision.reason,
+            "expires_at": (
+                decision.expires_at.isoformat() if decision.expires_at else None
+            ),
+            "revoked": decision.revoked,
+            "expired": decision.is_expired(),
+            "path": str(saved_path),
+        }
+    )
 
 
 def main() -> None:
