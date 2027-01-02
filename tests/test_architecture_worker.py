@@ -33,7 +33,7 @@ def test_static_architecture_forbidden_and_allowed_imports(tmp_path: Path) -> No
     (tmp_path / "web" / "views.py").write_text("value = 1\n", encoding="utf-8")
     (tmp_path / "domain" / "model.py").write_text("value = 1\n", encoding="utf-8")
     (tmp_path / "services" / "one.py").write_text(
-        "from web import views as ui\nfrom domain import model as data\n", encoding="utf-8"
+        "from web import views as ui\nfrom domain import model as data\nimport fastapi\nimport os\n", encoding="utf-8"
     )
     (tmp_path / "services" / "two.py").write_text(
         "import web.views as screens\n", encoding="utf-8"
@@ -83,7 +83,7 @@ def test_static_architecture_cli_reports_violation(tmp_path: Path) -> None:
 
     result = subprocess.run(
         [sys.executable, "-m", "app.cli", "architecture-check", str(tmp_path),
-         "--config", str(config)],
+         "--config", str(config), "--json", "--fail-on-findings"],
         cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, check=False,
     )
     assert result.returncode == 1, result.stderr

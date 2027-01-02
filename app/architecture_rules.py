@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -27,13 +26,13 @@ def _resolved(module: str, root: Path) -> bool:
     return base.with_suffix(".py").is_file() or (base / "__init__.py").is_file()
 
 
-def _import_targets(node: ast.Import | ast.ImportFrom, source_module: str) -> list[str]:
+def _import_targets(node: ast.Import | ast.ImportFrom, source_module: str, is_package: bool) -> list[str]:
     if isinstance(node, ast.Import):
         return [alias.name for alias in node.names]
     if not node.level:
         base = node.module or ""
     else:
-        package = source_module.split(".")[:-1]
+        package = source_module.split(".") if is_package and source_module else source_module.split(".")[:-1]
         if node.level > len(package):
             return []
         base = ".".join(package[: len(package) - node.level + 1] +
@@ -58,7 +57,7 @@ def review_import_boundaries(path: str | Path, *, config: str | Path) -> dict[st
 
     Config is JSON: {"forbidden": [{"source": "services", "target": "web",
     "rule_id": "no-services-web"}]}. Prefixes are dotted module names relative
-    to the scanned project root. Unresolved imports and parse/read failures
+    to the scanned project root. Broken relative imports and parse/read failures
     are reported as incomplete coverage, never as a clean result.
     """
     target = Path(path).resolve()
@@ -98,7 +97,7 @@ def review_import_boundaries(path: str | Path, *, config: str | Path) -> dict[st
                                    "reason": "Dynamic import requires review"})
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
                 continue
-            targets = _import_targets(node, source_module)
+            targets = _import_targets(node, source_module, file.name == "__init__.py")
             if isinstance(node, ast.ImportFrom) and node.level and not targets:
                 incomplete.append({"path": relative, "line": node.lineno,
                                    "reason": "Relative import escapes the project root"})
@@ -107,10 +106,10 @@ def review_import_boundaries(path: str | Path, *, config: str | Path) -> dict[st
                 # 'from package import name' can refer to an attribute of package.
                 # Resolve the longest real module prefix without losing the package.
                 parts = imported.split(".")
-                resolved = next((".".join(parts[:n]) for n in range(len(parts), 0, -1)
+                resolved = next((".".join(parts[:n]) for n in range(len(parts), len(parts) - (2 if isinstance(node, ast.ImportFrom) and node.module else 1), -1) if n > 0
                                  if _resolved(".".join(parts[:n]), root)), None)
                 if resolved is None:
-                    if parts[0] not in sys.stdlib_module_names:
+                    if isinstance(node, ast.ImportFrom) and node.level:
                         incomplete.append({"path": relative, "line": node.lineno,
                                            "reason": f"Unresolved import: {imported}"})
                     continue

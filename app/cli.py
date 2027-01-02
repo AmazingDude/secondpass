@@ -42,6 +42,8 @@ def main() -> None:
 def architecture_check(
     path: Path = typer.Argument(..., exists=True, readable=True),
     config: Path = typer.Option(..., "--config", exists=True, dir_okay=False, readable=True),
+    json_output: bool = typer.Option(False, "--json"),
+    fail_on_findings: bool = typer.Option(False, "--fail-on-findings"),
 ) -> None:
     """Check local Python import boundaries without model keys or code execution."""
     from app.architecture_rules import review_import_boundaries
@@ -51,9 +53,18 @@ def architecture_check(
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         typer.echo(f"Architecture check could not start: {exc}", err=True)
         raise typer.Exit(code=2) from exc
-    typer.echo(json.dumps(report))
-    raise typer.Exit(code=2 if report["coverage_status"] == "inconclusive"
-                     else 1 if report["finding_count"] else 0)
+    if json_output:
+        typer.echo(json.dumps(report))
+    else:
+        typer.echo(f"Import boundary coverage: {report['coverage_status']}")
+        for finding in report["findings"]:
+            typer.echo(f"{finding['rule_id']}: {finding['evidence']}")
+        for item in report["incomplete"]:
+            typer.echo(f"{item['path']}:{item['line']}: {item['reason']}")
+    if report["coverage_status"] == "inconclusive":
+        raise typer.Exit(code=2)
+    if fail_on_findings and report["finding_count"]:
+        raise typer.Exit(code=1)
 
 
 @app.command("rule-draft")

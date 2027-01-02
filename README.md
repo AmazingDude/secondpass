@@ -109,14 +109,14 @@ Check explicit Python import boundaries across a project without an API key:
 Save this as `architecture.json` in the project root, then run:
 
 ```bash
-secondpass architecture-check . --config architecture.json
+secondpass architecture-check . --config architecture.json --json --fail-on-findings
 ```
 
 The command emits JSON with static findings (file, line, exact import snippet,
 rule ID) and coverage details. Module prefixes are relative to the scanned
 directory. It exits `0` for complete coverage without violations, `1` for
 violations, or `2` if parsing, reading, or resolving imports was incomplete.
-Unresolved imports and dynamic imports require review; target Python code is
+Broken relative imports and dynamic imports require review; target Python code is
 never executed.
 
 This uses the Python standard library `ast` parser instead of integrating
