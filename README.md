@@ -26,6 +26,8 @@ Optional BYOK LLM passes (Security + Architecture), durable SQLite history, a lo
 
 ## Quickstart (No API Keys Needed)
 
+Try the [hands-on rule and decision walkthrough](docs/quickstart-rules-and-memory.md) in a disposable Git project.
+
 Requires Python 3.10+ and Git (for `--diff`).
 
 ```bash
