@@ -15,6 +15,7 @@ from app.scanner import ScanError, run_static_scan
 
 _NAME = r"[A-Za-z_][A-Za-z_0-9]*"
 _CALL = rf"({_NAME}(?:\.{_NAME})*)\(\)"
+_NUMBER = r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?"
 _LIMIT = 64 * 1024
 
 
@@ -28,6 +29,12 @@ def draft_rule(comment: str) -> dict:
         rf"(?:=| keyword(?: argument)?)? (?:to|on|in) {_CALL}\.?",
         sentence,
         re.IGNORECASE,
+    )
+    forbidden_keyword = re.fullmatch(
+        rf"(?:please )?(?:don't|do not|never|avoid) (?:pass |set |use |using |passing |setting )?"
+        rf"({_NAME})\s*=\s*({_NAME}|{_NUMBER}) (?:to|on|in) {_CALL}\.?",
+        sentence,
+        re.IGNORECASE | re.ASCII,
     )
     banned = re.fullmatch(
         rf"(?:please )?(?:don't|do not|never|avoid) (?:use |using |call |calling )?{_CALL}\.?",
@@ -50,6 +57,16 @@ def draft_rule(comment: str) -> dict:
                 {"pattern-not": f"{callee}(..., {argument}=$VALUE, ...)"},
             ],
         }
+    elif forbidden_keyword:
+        argument, value, callee = forbidden_keyword.groups()
+        names = [argument, *callee.split(".")]
+        if keyword.iskeyword(value) and value not in {"True", "False", "None"}:
+            raise ValueError("Use a literal number, True, False, None, or a valid identifier.")
+        rule = {
+            "id": f"local.forbid-{argument}-{value}.{callee}",
+            "message": f"Do not pass {argument}={value} to {callee}().",
+            "pattern": f"{callee}(..., {argument}={value}, ...)",
+        }
     elif banned or replacement:
         callee = (banned or replacement).groups()[-1]
         alternative = replacement.group(1) if replacement else None
@@ -69,7 +86,8 @@ def draft_rule(comment: str) -> dict:
     else:
         raise ValueError(
             'Unsupported comment. Try "Always pass a timeout to client.fetch()", '
-            '"Do not call print()", or "Use logger.info() instead of print()". '
+            '"Do not call print()", "Use logger.info() instead of print()", or '
+            '"Never pass shell=True to subprocess.run()". '
             "Name the call exactly and remove unsupported qualifiers only if they are not needed."
         )
     if any(keyword.iskeyword(part) for part in names):
