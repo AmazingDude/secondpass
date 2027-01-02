@@ -89,6 +89,8 @@ secondpass review --mode static --diff --rules .secondpass-rules.yml --json --fa
 
 For Markdown reports, use `secondpass review --mode static --diff --format markdown`.
 
+To run the same keyless diff check on every pull request, use the reusable GitHub Action described in [docs/github-action.md](docs/github-action.md). It needs no API keys or secrets.
+
 Static reviews support `--format text`, `--format json`, and `--format markdown` in single-file and diff modes. Text remains the default. `--json` is an alias for `--format json`. Conflicting output flags return exit code 2.
 
 Exit codes with `--fail-on-findings`:
