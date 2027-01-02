@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from app.schema import Finding
+from app.multifile import discover_python_files
 
 
 def _module_for(path: Path, root: Path) -> str:
@@ -60,7 +61,10 @@ def review_import_boundaries(path: str | Path, *, config: str | Path) -> dict[st
     to the scanned project root. Broken relative imports and parse/read failures
     are reported as incomplete coverage, never as a clean result.
     """
-    target = Path(path).resolve()
+    raw_target = Path(path)
+    if raw_target.is_symlink():
+        raise ValueError("Target file or directory must not be a symlink")
+    target = raw_target.resolve()
     root = target if target.is_dir() else Path(config).resolve().parent
     if not target.is_relative_to(root):
         raise ValueError("Target file must be inside the config's project directory")
@@ -74,7 +78,7 @@ def review_import_boundaries(path: str | Path, *, config: str | Path) -> dict[st
             for key in ("source", "target", "rule_id")
         ):
             raise ValueError("Each contract needs source, target, and rule_id strings")
-    paths = sorted(root.rglob("*.py")) if target.is_dir() else [target]
+    paths = sorted(discover_python_files(root)[0]) if target.is_dir() else [target]
     findings: list[dict[str, Any]] = []
     incomplete: list[dict[str, Any]] = []
     for file in paths:
@@ -88,9 +92,15 @@ def review_import_boundaries(path: str | Path, *, config: str | Path) -> dict[st
                                "reason": f"{type(exc).__name__}: {exc}"})
             continue
         lines = source.splitlines()
+        import_module_names = {
+            alias.asname or alias.name
+            for statement in ast.walk(tree)
+            if isinstance(statement, ast.ImportFrom) and statement.module == "importlib"
+            for alias in statement.names if alias.name == "import_module"
+        }
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and (
-                isinstance(node.func, ast.Name) and node.func.id == "__import__" or
+                isinstance(node.func, ast.Name) and node.func.id in {"__import__", *import_module_names} or
                 isinstance(node.func, ast.Attribute) and node.func.attr == "import_module"
             ):
                 incomplete.append({"path": relative, "line": node.lineno,
