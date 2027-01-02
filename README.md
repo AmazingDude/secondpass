@@ -87,6 +87,10 @@ For scripts and CI pipelines, add `--json` and `--fail-on-findings`:
 secondpass review --mode static --diff --rules .secondpass-rules.yml --json --fail-on-findings
 ```
 
+For Markdown reports, use `secondpass review --mode static --diff --format markdown`.
+
+Static reviews support `--format text`, `--format json`, and `--format markdown` in single-file and diff modes. Text remains the default. `--json` is an alias for `--format json`. Conflicting output flags return exit code 2.
+
 Exit codes with `--fail-on-findings`:
 - `0`: scan completed and zero active findings matched
 - `1`: scan completed and one or more active findings matched
