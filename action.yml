@@ -1,0 +1,63 @@
+name: secondpass keyless PR diff check
+description: Run the keyless secondpass static diff review on a pull request without any LLM API keys or secrets.
+author: secondpass contributors
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  rules-path:
+    description: Optional local Semgrep rules file. Replaces the bundled rules.
+    required: false
+    default: ""
+  base-ref:
+    description: >-
+      Git base ref to compare the working tree against. When empty, the pull
+      request base branch (origin/<base>) is used if it is available, otherwise HEAD.
+    required: false
+    default: ""
+  fail-on-findings:
+    description: >-
+      When true (default), exit 1 on rule matches and exit 2 when coverage is
+      incomplete. When false, findings do not fail the check, but incomplete
+      coverage still exits 1.
+    required: false
+    default: "true"
+  python-version:
+    description: Python version used to install and run secondpass.
+    required: false
+    default: "3.12"
+
+outputs:
+  exit-code:
+    description: Exit code returned by secondpass.
+    value: ${{ steps.review.outputs.exit-code }}
+  result:
+    description: One of clean, findings, inconclusive, or error.
+    value: ${{ steps.review.outputs.result }}
+  coverage-status:
+    description: coverage_status from the JSON report (ok, inconclusive, not_applicable), or unknown.
+    value: ${{ steps.review.outputs.coverage-status }}
+  base-ref:
+    description: Git base ref that was actually compared against.
+    value: ${{ steps.review.outputs.base-ref }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install secondpass
+      shell: bash
+      run: python -m pip install --quiet "${GITHUB_ACTION_PATH}"
+    - name: Run keyless static diff review
+      id: review
+      shell: bash
+      env:
+        INPUT_RULES_PATH: ${{ inputs.rules-path }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+        PR_BASE_REF: ${{ github.base_ref }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/github_action_review.sh"
