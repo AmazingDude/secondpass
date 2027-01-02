@@ -81,6 +81,12 @@ Run keyless static checks against tracked Python changes (`HEAD` by default, or 
 secondpass review --mode static --diff --rules .secondpass-rules.yml
 ```
 
+Before a commit, add `--staged` to check only what is staged, compared with `HEAD`. Unstaged edits don't change the findings or their line numbers, so this also works in a `pre-commit` hook:
+
+```bash
+secondpass review --mode static --diff --staged --fail-on-findings
+```
+
 For scripts and CI pipelines, add `--json` and `--fail-on-findings`:
 
 ```bash

@@ -98,10 +98,31 @@ def _source_snippet(result: dict) -> str:
     return result.get("extra", {}).get("lines", "").strip()
 
 
+def _run_semgrep(command: list[str], *, local: bool) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        # File scans must never read the calling MCP client's protocol stream.
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        # Preserve undecodable bytes so Windows reader threads can finish.
+        errors="surrogateescape",
+        check=False,
+        timeout=60 if local else None,
+    )
+
+
 def run_static_scan(
-    paths: list[str], *, config_path: str | Path | None = None
+    paths: list[str],
+    *,
+    config_path: str | Path | None = None,
+    project_root: str | Path | None = None,
 ) -> list[Finding]:
-    """Run Semgrep against paths and return normalized findings."""
+    """Run Semgrep against paths and return normalized findings.
+
+    `project_root` is for files outside a repository. Rules with `paths:` are relative to it.
+    """
     if not paths:
         raise ValueError("At least one path is required.")
 
@@ -116,21 +137,15 @@ def run_static_scan(
         command.extend(["--config", config])
     if config_path is not None:
         command.extend(["--metrics=off", "--disable-version-check", "--no-rewrite-rule-ids"])
-    command.extend(["--json", *paths])
+    rooted = ["--project-root", str(project_root)] if project_root is not None else []
+    targets = ["--json", *paths]
 
     try:
-        completed = subprocess.run(
-            command,
-            # File scans must never read the calling MCP client's protocol stream.
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            # Preserve undecodable bytes so Windows reader threads can finish.
-            errors="surrogateescape",
-            check=False,
-            timeout=60 if config_path is not None else None,
-        )
+        completed = _run_semgrep([*command, *rooted, *targets], local=config_path is not None)
+        complaint = (completed.stderr or "").lower()
+        if rooted and completed.returncode == 2 and "no such option" in complaint and "--project-root" in complaint:
+            # Older versions don't know the option. They match `paths:` anywhere in a path, so they don't need it.
+            completed = _run_semgrep([*command, *targets], local=config_path is not None)
     except FileNotFoundError as exc:
         raise ScanError(
             "Semgrep is not installed or is not on PATH. "

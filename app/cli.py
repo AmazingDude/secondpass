@@ -753,6 +753,11 @@ def review(
         "--base",
         help="Git base ref for --mode static --diff (default: HEAD).",
     ),
+    staged: bool = typer.Option(
+        False,
+        "--staged",
+        help="With --mode static --diff, check only staged changes against HEAD; unstaged edits are ignored.",
+    ),
     diff: bool = typer.Option(
         False,
         "--diff",
@@ -839,6 +844,12 @@ def review(
     if fail_on_findings and mode is not ReviewMode.static:
         typer.echo("--fail-on-findings requires --mode static.", err=True)
         raise typer.Exit(code=2)
+    if staged and (mode is not ReviewMode.static or not diff):
+        typer.echo("--staged requires --mode static --diff.", err=True)
+        raise typer.Exit(code=2)
+    if staged and base != "HEAD":
+        typer.echo("--staged compares with HEAD and cannot be used with another --base.", err=True)
+        raise typer.Exit(code=2)
     if base != "HEAD" and (mode is not ReviewMode.static or not diff):
         typer.echo("--base requires --mode static --diff.", err=True)
         raise typer.Exit(code=2)
@@ -856,7 +867,9 @@ def review(
             from app.static_diff import review_static_diff
 
             try:
-                report = review_static_diff(rules=rules, max_files=max_files, base_ref=base)
+                report = review_static_diff(
+                    rules=rules, max_files=max_files, base_ref=base, staged=staged
+                )
             except DecisionsFileError as exc:
                 typer.echo(f"Error: {exc}", err=True)
                 raise typer.Exit(code=2 if fail_on_findings else 1) from exc
@@ -879,7 +892,7 @@ def review(
                     "not_applicable": "nothing reviewed",
                 }[coverage]
                 console.print(
-                    f"Result: {status} (local Python changes against {base})",
+                    f"Result: {status} ({'staged' if staged else 'local'} Python changes against {base})",
                     markup=False,
                 )
                 console.print(
@@ -923,7 +936,7 @@ def review(
                     )
                 elif coverage == "not_applicable":
                     console.print(
-                        "No tracked Python additions or replacements were checked.",
+                        f"No {'staged' if staged else 'tracked'} Python additions or replacements were checked.",
                         markup=False,
                     )
                 console.print(

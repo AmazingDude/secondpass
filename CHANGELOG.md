@@ -7,6 +7,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- `secondpass review --mode static --diff --staged` checks only staged Python
+  changes against `HEAD` and ignores unstaged edits.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added
