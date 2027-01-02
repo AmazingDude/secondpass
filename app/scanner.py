@@ -99,9 +99,15 @@ def _source_snippet(result: dict) -> str:
 
 
 def run_static_scan(
-    paths: list[str], *, config_path: str | Path | None = None
+    paths: list[str],
+    *,
+    config_path: str | Path | None = None,
+    project_root: str | Path | None = None,
 ) -> list[Finding]:
-    """Run Semgrep against paths and return normalized findings."""
+    """Run Semgrep against paths and return normalized findings.
+
+    `project_root` is for files outside a repository. Rules with `paths:` are relative to it.
+    """
     if not paths:
         raise ValueError("At least one path is required.")
 
@@ -116,6 +122,8 @@ def run_static_scan(
         command.extend(["--config", config])
     if config_path is not None:
         command.extend(["--metrics=off", "--disable-version-check", "--no-rewrite-rule-ids"])
+    if project_root is not None:
+        command.extend(["--project-root", str(project_root)])
     command.extend(["--json", *paths])
 
     try:

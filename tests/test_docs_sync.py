@@ -35,7 +35,7 @@ def test_readme_documents_keyless_cli_commands_and_flags() -> None:
     review_help = runner.invoke(app, ["review", "--help"], env=env)
     assert review_help.exit_code == 0, review_help.output
     review_text = _plain(review_help.output)
-    for flag in ("--mode", "--diff", "--base", "--rules", "--json", "--fail-on-findings"):
+    for flag in ("--mode", "--diff", "--base", "--staged", "--rules", "--json", "--fail-on-findings"):
         assert flag in review_text, f"Missing CLI flag in review --help: {flag}"
         assert flag in readme, f"README.md missing documented flag: {flag}"
 
