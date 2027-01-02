@@ -100,6 +100,31 @@ You can also scan a single Python file without Git:
 secondpass review path/to/file.py --mode static --rules .secondpass-rules.yml
 ```
 
+Check explicit Python import boundaries across a project without an API key:
+
+```json
+{"forbidden": [{"source": "services", "target": "web", "rule_id": "no-services-web"}]}
+```
+
+Save this as `architecture.json` in the project root, then run:
+
+```bash
+secondpass architecture-check . --config architecture.json
+```
+
+The command emits JSON with static findings (file, line, exact import snippet,
+rule ID) and coverage details. Module prefixes are relative to the scanned
+directory. It exits `0` for complete coverage without violations, `1` for
+violations, or `2` if parsing, reading, or resolving imports was incomplete.
+Unresolved imports and dynamic imports require review; target Python code is
+never executed.
+
+This uses the Python standard library `ast` parser instead of integrating
+`import-linter`: the latter provides richer graph contracts, but adds a
+dependency and does not map directly to this tool's exact import snippets and
+static `Finding` output. The focused checker handles explicit local edges and
+reports imports it cannot prove as incomplete coverage.
+
 ### 3. Record and track human decisions (with expiry)
 
 Suppress a verified false positive or record a time-bounded exception in `.secondpass-decisions.json`:

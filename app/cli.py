@@ -38,6 +38,24 @@ def main() -> None:
     """Executable code-review memory and policy guardrails."""
 
 
+@app.command("architecture-check")
+def architecture_check(
+    path: Path = typer.Argument(..., exists=True, readable=True),
+    config: Path = typer.Option(..., "--config", exists=True, dir_okay=False, readable=True),
+) -> None:
+    """Check local Python import boundaries without model keys or code execution."""
+    from app.architecture_rules import review_import_boundaries
+
+    try:
+        report = review_import_boundaries(path, config=config)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        typer.echo(f"Architecture check could not start: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(json.dumps(report))
+    raise typer.Exit(code=2 if report["coverage_status"] == "inconclusive"
+                     else 1 if report["finding_count"] else 0)
+
+
 @app.command("rule-draft")
 def rule_draft_cmd(
     comment: str = typer.Argument(..., help="A review comment about a Python function call."),

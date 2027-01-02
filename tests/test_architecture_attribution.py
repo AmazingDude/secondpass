@@ -8,9 +8,30 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.architecture_rules import review_import_boundaries
 from app.agent import review_architecture
 from app.context import ContextFile
 from app.workers.architecture_worker import is_off_target_finding
+
+
+def test_static_boundary_attributes_same_basename_and_relative_import(tmp_path: Path) -> None:
+    for package in ("services", "web"):
+        directory = tmp_path / package
+        directory.mkdir()
+        (directory / "__init__.py").write_text("", encoding="utf-8")
+        (directory / "config.py").write_text("value = 1\n", encoding="utf-8")
+    (tmp_path / "services" / "caller.py").write_text(
+        "from . import config\nfrom web import config as screen_config\n", encoding="utf-8"
+    )
+    config = tmp_path / "architecture.json"
+    config.write_text(json.dumps({"forbidden": [{"source": "services", "target": "web",
+                                              "rule_id": "no-services-web"}]}), encoding="utf-8")
+
+    report = review_import_boundaries(tmp_path, config=config)
+    assert report["coverage_status"] == "ok"
+    assert [(item["path"], item["line"], item["snippet"]) for item in report["findings"]] == [
+        ("services/caller.py", 2, "from web import config as screen_config"),
+    ]
 
 
 @pytest.mark.parametrize("include_related", [False, True])
