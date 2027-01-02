@@ -202,3 +202,92 @@ def test_drafted_rule_can_be_rerun_on_changed_lines(tmp_path, monkeypatch):
     fixed_report = json.loads(fixed.stdout)
     assert fixed_report["coverage_status"] == "ok"
     assert fixed_report["findings"] == []
+
+
+@pytest.mark.parametrize(
+    ("comment", "argument", "value", "callee"),
+    [
+        ("Never pass shell=True to subprocess.run()", "shell", "True", "subprocess.run"),
+        ("Do not set verify=False in requests.get()", "verify", "False", "requests.get"),
+        ("Avoid debug=True on app.run()", "debug", "True", "app.run"),
+        ("Please never pass timeout = None to client.fetch().", "timeout", "None", "client.fetch"),
+        ("Avoid retries=0 on client.fetch()", "retries", "0", "client.fetch"),
+        ("Don't set timeout=-1.5 in client.fetch()", "timeout", "-1.5", "client.fetch"),
+        ("Never pass mode=DEFAULT to client.fetch()", "mode", "DEFAULT", "client.fetch"),
+    ],
+)
+def test_forbidden_keyword_drafts_exact_rule(comment, argument, value, callee):
+    from app.rule_draft import draft_rule
+
+    rule = draft_rule(comment)
+    assert rule == {
+        "id": f"local.forbid-{argument}-{value}.{callee}",
+        "message": f"Do not pass {argument}={value} to {callee}().",
+        "pattern": f"{callee}(..., {argument}={value}, ...)",
+        "languages": ["python"],
+        "severity": "WARNING",
+    }
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "Never pass shell=True to subprocess.run() in production handlers",
+        "Avoid debug=True on app.run() unless testing",
+        "Never pass shell=not flag to subprocess.run()",
+        "Never pass shell=make_value() to subprocess.run()",
+        "Never pass shell='True' to subprocess.run()",
+        "Never pass shell=options.enabled to subprocess.run()",
+        "Never pass shell=class to subprocess.run()",
+        "Never pass class=True to subprocess.run()",
+        "Never pass shell=True to class.run()",
+        "Never pass shell=True, check=False to subprocess.run()",
+        "Never pass timeout=01 to client.fetch()",
+    ],
+)
+def test_forbidden_keyword_rejects_unsupported_values_and_qualifiers(comment):
+    from app.rule_draft import draft_rule
+
+    with pytest.raises(ValueError):
+        draft_rule(comment)
+
+
+def test_forbidden_keyword_preview_and_save_only_with_matching_controls(tmp_path):
+    try:
+        resolve_semgrep()
+    except FileNotFoundError:
+        pytest.skip("Semgrep not installed")
+    cli = CliRunner()
+    bad, good = tmp_path / "bad.py", tmp_path / "good.py"
+    bad.write_text(
+        'subprocess.run(["echo", "test"], check=True, shell=True)\n',
+        encoding="utf-8",
+    )
+    good.write_text(
+        'subprocess.run(["echo", "test"], shell=False)\n'
+        'subprocess.run(["echo", "test"])\n'
+        'other.run(["echo", "test"], shell=True)\n',
+        encoding="utf-8",
+    )
+    command = [
+        "rule-draft", "Never pass shell=True to subprocess.run()",
+        "--violation", str(bad), "--allowed",
+    ]
+    dest = tmp_path / "local.yml"
+
+    preview = cli.invoke(app, [*command, str(good)])
+    assert preview.exit_code == 0, preview.output
+    assert "bad.py:1" in preview.output
+    assert "good.py: no matches" in preview.output
+    assert not dest.exists()
+
+    rejected = cli.invoke(app, [*command, str(bad), "--save", str(dest)])
+    assert rejected.exit_code == 1, rejected.output
+    assert "Examples did not behave as expected" in rejected.output
+    assert not dest.exists()
+
+    saved = cli.invoke(app, [*command, str(good), "--save", str(dest)])
+    assert saved.exit_code == 0, saved.output
+    rule = json.loads(dest.read_text(encoding="utf-8"))["rules"][0]
+    assert rule["id"] == "local.forbid-shell-True.subprocess.run"
+    assert rule["pattern"] == "subprocess.run(..., shell=True, ...)"
