@@ -22,6 +22,7 @@ from typing import Any
 _SKIP_DIRECTORIES = frozenset(
     {
         ".git",
+        ".secondpass",
         ".venv",
         "venv",
         "env",
