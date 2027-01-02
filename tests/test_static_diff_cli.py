@@ -491,7 +491,7 @@ def test_staged_rules_can_be_limited_to_folders(tmp_path, monkeypatch):
                         "severity": "WARNING",
                         "message": "No print in src.",
                         "pattern": "print(...)",
-                        "paths": {"include": ["/src/**"]},
+                        "paths": {"include": ["src/*.py"]},
                     },
                     {
                         "id": "everywhere",
@@ -641,3 +641,28 @@ def test_staged_rejects_other_flag_combinations(arguments, message):
     result = CliRunner().invoke(app, ["review", *arguments])
     assert result.exit_code == 2
     assert message in result.stderr
+
+
+def test_staged_works_with_a_scanner_that_has_no_project_root(tmp_path, monkeypatch):
+    path = _init_repo_with_file(tmp_path, "service.py", "x = 1\n")
+    path.write_text("x = 1\nprint('staged')\n", encoding="utf-8")
+    _git_in(tmp_path, "add", "-A")
+    monkeypatch.chdir(tmp_path)
+    _mock_print_rule(monkeypatch)
+    import app.scanner as scanner
+
+    newer, calls = scanner.subprocess.run, []
+
+    def older(argv, *args, **kwargs):
+        if argv[0] == "semgrep":
+            calls.append("--project-root" in argv)
+            if calls[-1]:
+                message = "Usage: semgrep scan [OPTIONS] [TARGETS]...\n\nError: No such option: --project-root\n"
+                return SimpleNamespace(returncode=2, stdout="", stderr=message)
+        return newer(argv, *args, **kwargs)
+
+    monkeypatch.setattr(scanner.subprocess, "run", older)
+    result = _review_staged("--json")
+    assert result.exit_code == 0, result.output
+    assert [f["line"] for f in json.loads(result.stdout)["findings"]] == [2]
+    assert calls == [True, False]
