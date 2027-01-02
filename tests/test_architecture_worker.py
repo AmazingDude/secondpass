@@ -90,6 +90,28 @@ def test_static_architecture_cli_reports_violation(tmp_path: Path) -> None:
     assert json.loads(result.stdout)["findings"][0]["rule_id"] == "no-services-web"
 
 
+def test_static_architecture_relative_import_coverage_and_cli_exit(tmp_path: Path) -> None:
+    package = tmp_path / "services"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "ok.py").write_text("from . import helpers\nimport os\n", encoding="utf-8")
+    (package / "helpers.py").write_text("value = 1\n", encoding="utf-8")
+    config = tmp_path / "architecture.json"
+    config.write_text(json.dumps({"forbidden": [{"source": "services", "target": "web",
+                                               "rule_id": "no-services-web"}]}), encoding="utf-8")
+
+    command = [sys.executable, "-m", "app.cli", "architecture-check", str(tmp_path),
+               "--config", str(config), "--json", "--fail-on-findings"]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["coverage_status"] == "ok"
+
+    (package / "ok.py").write_text("from . import missing\n", encoding="utf-8")
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert result.returncode == 2, result.stderr
+    assert json.loads(result.stdout)["coverage_status"] == "inconclusive"
+
+
 def test_system_prompt_encodes_fp_hardening_rules() -> None:
     assert "contradicts patterns visible" in _SYSTEM
     assert "Do NOT invent external style guides" in _SYSTEM
